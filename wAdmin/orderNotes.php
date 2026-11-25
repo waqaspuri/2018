@@ -1,9 +1,14 @@
 <?php
 include "include/sessionAdmin.php";  
 include "include/configure.php";
+$trackNoteColumn = mysqli_query($conn, "SHOW COLUMNS FROM order_notes LIKE 'trackNote'");
+if ($trackNoteColumn && mysqli_num_rows($trackNoteColumn) === 0) {
+    mysqli_query($conn, "ALTER TABLE order_notes ADD COLUMN trackNote TINYINT(1) NOT NULL DEFAULT 0 AFTER orderNote");
+}
 $search = trim((string)($_GET['q'] ?? ''));
 $orderTitle = '';
 $orderNote = '';
+$trackNote = 0;
 $id = '';
 if(isset($_POST['submit']) && $_POST['submit']=="Submit"){
 $noteOrderID = (int)($_POST['oID'] ?? 0);
@@ -17,13 +22,14 @@ if ($noteStatusID <= 0) {
 }
 $noteTitle = mysqli_real_escape_string($conn, (string)($_POST['orderTitle'] ?? ''));
 $noteBody = mysqli_real_escape_string($conn, (string)($_POST['orderNote'] ?? ''));
+$noteIsTracked = isset($_POST['trackNote']) ? 1 : 0;
 // MySQL DATETIME requires a 24-hour timestamp without an AM/PM suffix.
 $noteDateTime = date('Y-m-d H:i:s', strtotime(currDateTimeGmt()));
 if(isset($_POST['action']) && $_POST['action']=="add"){
-mysqli_query($conn,"INSERT INTO order_notes (orderID,statusID,orderTitle,orderNote,createdDate) VALUES ('" . $noteOrderID . "','" . $noteStatusID . "','" . $noteTitle . "','" . $noteBody . "','" . $noteDateTime . "')");
+mysqli_query($conn,"INSERT INTO order_notes (orderID,statusID,orderTitle,orderNote,trackNote,createdDate) VALUES ('" . $noteOrderID . "','" . $noteStatusID . "','" . $noteTitle . "','" . $noteBody . "','" . $noteIsTracked . "','" . $noteDateTime . "')");
 header("Location: orders.php?action=view&id=" . $noteOrderID . "&noteAdded=1");
 }else if(isset($_POST['action']) && $_POST['action']=="update"){
-mysqli_query($conn,"UPDATE order_notes SET orderID='" . $noteOrderID . "',statusID='" . $noteStatusID . "',orderNote='" . $noteBody . "',orderTitle='" . $noteTitle . "',modifiedDate='" . $noteDateTime . "' WHERE id='" . (int)($_POST['id'] ?? 0) . "'");
+mysqli_query($conn,"UPDATE order_notes SET orderID='" . $noteOrderID . "',statusID='" . $noteStatusID . "',orderNote='" . $noteBody . "',orderTitle='" . $noteTitle . "',trackNote='" . $noteIsTracked . "',modifiedDate='" . $noteDateTime . "' WHERE id='" . (int)($_POST['id'] ?? 0) . "'");
 header("location: orderNotes.php?act=2&oID=" . $noteOrderID);
 }
 }
@@ -80,6 +86,13 @@ if (isset($_GET['action']) && in_array($_GET['action'], array("add", "edit"), tr
 <div class="form-group">
 <label class="col-md-3 control-label" for="inputDefault">Comment</label>
 <div class="col-md-8"><textarea class="summernote" id="orderNote" name="orderNote" data-plugin-summernote data-plugin-options='{ "height": 100, "codemirror": { "theme": "ambiance" } }'><?php echo htmlspecialchars($orderNote); ?></textarea></div>
+</div>
+<div class="form-group">
+<label class="col-md-3 control-label" for="trackNote">Track Notes</label>
+<div class="col-md-8">
+<label class="checkbox-inline"><input type="checkbox" id="trackNote" name="trackNote" value="1" <?=((int)$trackNote === 1 ? 'checked' : '')?>> Show this note on the dashboard</label>
+<p class="help-block" style="margin-bottom:0">Only notes with this option ticked appear in the dashboard Notes card.</p>
+</div>
 </div>
 <div class="form-group">
 <label class="col-md-3 control-label" for="inputDisabled">&nbsp;</label>
@@ -146,9 +159,10 @@ echo '<div class="alert alert-info"><button type="button" class="close" data-dis
 <thead>
 <tr>
 <th width="5%">SNo</th>
-<th width="55%">Title</th>
+<th width="50%">Title</th>
+<th width="10%" class="text-center">Tracked</th>
 <th width="20%">Created On</th>
-<th width="20%" class="text-center">Action</th>
+<th width="15%" class="text-center">Action</th>
 </tr>
 </thead>
 <tbody>
@@ -167,7 +181,7 @@ if ($search !== '') {
     $safeSearch = mysqli_real_escape_string($conn, $search);
     $sqlSrch = " AND (orderTitle LIKE '%" . $safeSearch . "%' OR orderNote LIKE '%" . $safeSearch . "%') ";
 }
-$sqlSeller = "SELECT id,orderTitle,createdDate FROM order_notes WHERE orderID='" . $orderID . "' " . $sqlSrch . " ORDER BY id DESC limit $eu, $limit";
+$sqlSeller = "SELECT id,orderTitle,trackNote,createdDate FROM order_notes WHERE orderID='" . $orderID . "' " . $sqlSrch . " ORDER BY id DESC limit $eu, $limit";
 $sqltot = "SELECT id FROM order_notes WHERE orderID='" . $orderID . "' " . $sqlSrch . " ORDER BY id DESC";
 
 $resultSeller= mysqli_query($conn,$sqlSeller);
@@ -181,6 +195,7 @@ $sno++;
 echo '<tr>
 <td>&nbsp; '.$sno.'</td>
 <td>'.$rows['orderTitle'].'</td>
+<td align="center">'.((int)$rows['trackNote'] === 1 ? '<span class="label label-info">Yes</span>' : '&mdash;').'</td>
 <td>'.viewDtTm($rows['createdDate']).'</td>
 <td align="center">
 <a title="Edit this record" class="btn btn-default editBtn" href="orderNotes.php?action=edit&id='.$rows['id'].'&oID='.$_GET['oID'].'">Edit</a>

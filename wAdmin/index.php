@@ -10,6 +10,10 @@ $taskModifiedDateColumn = mysqli_query($conn, "SHOW COLUMNS FROM tasks LIKE 'mod
 if ($taskModifiedDateColumn && mysqli_num_rows($taskModifiedDateColumn) === 0) {
     mysqli_query($conn, "ALTER TABLE tasks ADD COLUMN modifiedDate DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP AFTER createdDate");
 }
+$trackNoteColumn = mysqli_query($conn, "SHOW COLUMNS FROM order_notes LIKE 'trackNote'");
+if ($trackNoteColumn && mysqli_num_rows($trackNoteColumn) === 0) {
+    mysqli_query($conn, "ALTER TABLE order_notes ADD COLUMN trackNote TINYINT(1) NOT NULL DEFAULT 0 AFTER orderNote");
+}
 if(isset($_GET['toDo']) && $_GET['toDo']=="mark"){
 mysqli_query($conn,"UPDATE to_do SET isDone='1' WHERE id='".$_GET['id']."'");
 header("location: index.php");
@@ -29,6 +33,46 @@ $dtAry = explode(" ",currDateTimeGmt());
 </ol>
 <a >&nbsp;</i></a> </div>
 </header>
+<div class="dashboard-orders-panel">
+<?php
+$trackedNoteCountResult = mysqli_query($conn, "SELECT COUNT(*) AS total FROM order_notes WHERE trackNote='1'");
+$trackedNoteCountRow = $trackedNoteCountResult ? mysqli_fetch_assoc($trackedNoteCountResult) : array('total' => 0);
+$trackedNoteCount = (int)$trackedNoteCountRow['total'];
+?>
+<details class="dashboard-order-status" style="--status-color:#facc15" open>
+<summary><span class="dashboard-status-dot" aria-hidden="true"></span><span class="dashboard-status-name">Notes</span><span class="dashboard-status-count"><?=$trackedNoteCount;?></span></summary>
+<div class="status-orders-link"><span>Latest <?=min(5,$trackedNoteCount);?> of <?=$trackedNoteCount;?> tracked notes</span><a href="<?=$siteUrl;?>orders.php">View orders <span aria-hidden="true">→</span></a></div>
+<ul class="dashboard-order-list">
+<?php
+$trackedNotesResult = mysqli_query($conn, "SELECT n.id,n.orderID,n.orderTitle,n.orderNote,n.createdDate,n.modifiedDate,o.invoiceNo,p.prodName
+    FROM order_notes AS n
+    JOIN orders AS o ON o.id=n.orderID
+    LEFT JOIN products AS p ON p.id=o.productID
+    WHERE n.trackNote='1'
+    ORDER BY COALESCE(n.modifiedDate,n.createdDate) DESC,n.id DESC
+    LIMIT 5");
+if ($trackedNotesResult && mysqli_num_rows($trackedNotesResult) > 0) {
+    while ($trackedNoteRow = mysqli_fetch_assoc($trackedNotesResult)) {
+        $trackedNoteTitle = trim((string)$trackedNoteRow['orderTitle']);
+        if ($trackedNoteTitle === '') $trackedNoteTitle = 'Untitled note';
+        $trackedNoteText = trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags((string)$trackedNoteRow['orderNote']), ENT_QUOTES, 'UTF-8')));
+        $trackedNoteUrl = 'orderNotes.php?action=edit&amp;id='.(int)$trackedNoteRow['id'].'&amp;oID='.(int)$trackedNoteRow['orderID'];
+        $trackedOrderLabel = trim((string)$trackedNoteRow['invoiceNo']);
+        if ($trackedOrderLabel === '') $trackedOrderLabel = '#'.(int)$trackedNoteRow['orderID'];
+        echo '<li class="dashboard-order-item"><div class="dashboard-order-info"><div class="dashboard-order-title"><a href="'.$trackedNoteUrl.'">'.htmlspecialchars($trackedNoteTitle,ENT_QUOTES,'UTF-8').'</a><span class="dashboard-order-reference">Order '.htmlspecialchars($trackedOrderLabel,ENT_QUOTES,'UTF-8').'</span></div>';
+        if (trim((string)$trackedNoteRow['prodName']) !== '') echo '<div class="dashboard-order-product"><span>'.htmlspecialchars((string)$trackedNoteRow['prodName'],ENT_QUOTES,'UTF-8').'</span></div>';
+        if ($trackedNoteText !== '') echo '<div class="dashboard-order-parties"><span>'.htmlspecialchars((string)stringTxtLimit($trackedNoteText,180),ENT_QUOTES,'UTF-8').'</span></div>';
+        $trackedNoteActivity = !empty($trackedNoteRow['modifiedDate']) ? $trackedNoteRow['modifiedDate'] : $trackedNoteRow['createdDate'];
+        echo '<div class="dashboard-order-date">Updated '.htmlspecialchars((string)viewDtTm($trackedNoteActivity),ENT_QUOTES,'UTF-8').'</div></div>';
+        echo '<a class="dashboard-order-button dashboard-order-view" href="'.$trackedNoteUrl.'">View <span aria-hidden="true">→</span></a></li>';
+    }
+} else {
+    echo '<li class="dashboard-order-item"><div class="dashboard-order-info"><span class="text-muted">No notes are marked for tracking.</span></div></li>';
+}
+?>
+</ul>
+</details>
+</div>
 <section class="dashboard-orders-panel">
 <header class="dashboard-orders-heading">
 <div><h2>Orders by status</h2><p>Your latest orders, grouped by progress.</p></div>
@@ -250,6 +294,8 @@ echo '<li class="dashboard-order-item"><div class="dashboard-order-info"><span c
 </ul>
 </details>
 </div>
+
+
 
 
 

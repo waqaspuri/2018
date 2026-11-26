@@ -355,6 +355,27 @@ if (in_array('immediate', $sendBy, true) && in_array('whatsapp', $sendBy, true))
 
 // End of SendinBlue //
 
+if (isset($_GET['action'], $_GET['id']) && $_GET['action'] === 'requeue') {
+    $sourceTaskID = (int)$_GET['id'];
+    $sourceTaskResult = mysqli_query($conn, "SELECT id FROM tasks WHERE id=" . $sourceTaskID . " LIMIT 1");
+    if ($sourceTaskID > 0 && $sourceTaskResult && mysqli_fetch_assoc($sourceTaskResult)) {
+        mysqli_query($conn, "INSERT INTO tasks
+            (isDraft,isExpired,taskSMSID,taskWhatsAppTemplate,taskMessageID,repeatDate,repeatTime,orderID,currentStatusID,subject,dueDate,dueTime,priorityID,assignTo,isSecondReminder,taskMessage,taskSMS,attachmentFile,attachmentName,sendBy,createdDate,firstReminderSentAt,secondReminderSentAt)
+            SELECT 1,0,taskSMSID,taskWhatsAppTemplate,taskMessageID,'1970-01-01',NULL,orderID,currentStatusID,subject,'1970-01-01',NULL,priorityID,assignTo,isSecondReminder,taskMessage,taskSMS,attachmentFile,attachmentName,sendBy,'" . mysqli_real_escape_string($conn, currDateTimeGmt()) . "',NULL,NULL
+            FROM tasks WHERE id=" . $sourceTaskID . " LIMIT 1");
+        $requeuedTaskID = (int)mysqli_insert_id($conn);
+        if ($requeuedTaskID > 0) {
+            mysqli_query($conn, "INSERT INTO task_attachments (taskID,fileName,storedFile,createdDate)
+                SELECT " . $requeuedTaskID . ",fileName,storedFile,'" . mysqli_real_escape_string($conn, gmdate('Y-m-d H:i:s')) . "'
+                FROM task_attachments WHERE taskID=" . $sourceTaskID);
+            header('location: tasks.php?action=edit&id=' . $requeuedTaskID . '&requeued=1');
+            exit;
+        }
+    }
+    header('location: tasks.php?status=scheduled&requeueError=1');
+    exit;
+}
+
 
 
 
@@ -1858,6 +1879,7 @@ echo '</td>
 <td align="center"><div class="table-action-buttons">
 <a title="View task" aria-label="View task" class="btn btn-default viewBtn icon-action" href="tasks.php?action=view&id='.$rows['id'].'"><i class="fa fa-eye" aria-hidden="true"></i><span class="sr-only">View</span></a>
 <a title="Edit task" aria-label="Edit task" class="btn btn-default editBtn icon-action" href="tasks.php?action=edit&id='.$rows['id'].'"><i class="fa fa-pencil" aria-hidden="true"></i><span class="sr-only">Edit</span></a>
+<a title="Requeue task as a draft with empty dates" aria-label="Requeue task" class="btn btn-default icon-action" onclick="return confirm(\'Create a new draft copy of this task with empty dates?\');" href="tasks.php?action=requeue&id='.$rows['id'].'"><i class="fa fa-repeat" aria-hidden="true"></i><span class="sr-only">Requeue</span></a>
 <a title="Delete task" aria-label="Delete task" class="btn btn-default delBtn icon-action" onclick="return confirm(\'Are you sure you want to delete?\');" href="tasks.php?act=delete&id='.$rows['id'].'"><i class="fa fa-trash-o" aria-hidden="true"></i><span class="sr-only">Delete</span></a>
 </div></td>
 </tr>';

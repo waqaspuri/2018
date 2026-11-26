@@ -36,8 +36,8 @@ if ($phpUploadLimitBytes > 0) {
 }
 
 $recipientType = (string)($_POST['recipientType'] ?? $_GET['recipientType'] ?? 'customer');
-if (!in_array($recipientType, array('customer', 'contact', 'vendor'), true)) $recipientType = 'customer';
-$typeID = $recipientType === 'vendor' ? 2 : ($recipientType === 'contact' ? 3 : 1);
+if (!in_array($recipientType, array('customer', 'contact', 'vendor', 'agent'), true)) $recipientType = 'customer';
+$typeID = $recipientType === 'agent' ? 4 : ($recipientType === 'vendor' ? 2 : ($recipientType === 'contact' ? 3 : 1));
 $requestedChannel = (string)($_POST['channel'] ?? $_GET['channel'] ?? 'email');
 $channel = in_array($requestedChannel, array('email', 'sms', 'whatsapp'), true) ? $requestedChannel : 'email';
 $notice = (string)($_SESSION['bulkMessageNotice'] ?? '');
@@ -468,7 +468,7 @@ include "include/header.php";
 <section role="main" class="content-body">
 <header class="page-header"><h2>Bulk Email / SMS / WhatsApp</h2></header>
 <div class="row"><div class="col-lg-12"><section class="panel">
-<header class="panel-heading"><h2 class="panel-title">Send a message to selected customers or vendors</h2></header>
+<header class="panel-heading"><h2 class="panel-title">Send a message to selected customers, contacts, vendors, or agents</h2></header>
 <div class="panel-body">
 <?php if ($notice !== ''): ?><div class="alert alert-<?=htmlspecialchars($noticeClass, ENT_QUOTES, 'UTF-8');?>"><?=htmlspecialchars($notice, ENT_QUOTES, 'UTF-8');?></div><?php endif; ?>
 <?php if ($deliveryReport): ?>
@@ -493,6 +493,7 @@ include "include/header.php";
 <label class="radio-inline"><input type="radio" name="recipientType" value="customer" <?=$recipientType === 'customer' ? 'checked' : '';?> onchange="this.form.submit()"> Customer</label>
 <label class="radio-inline"><input type="radio" name="recipientType" value="contact" <?=$recipientType === 'contact' ? 'checked' : '';?> onchange="this.form.submit()"> Customer contact</label>
 <label class="radio-inline"><input type="radio" name="recipientType" value="vendor" <?=$recipientType === 'vendor' ? 'checked' : '';?> onchange="this.form.submit()"> Vendor</label>
+<label class="radio-inline"><input type="radio" name="recipientType" value="agent" <?=$recipientType === 'agent' ? 'checked' : '';?> onchange="this.form.submit()"> Agent</label>
 </form>
 <form method="post" id="bulkMessageForm" enctype="multipart/form-data" onsubmit="return confirmBulkSend(event)">
 <input type="hidden" name="recipientType" value="<?=htmlspecialchars($recipientType, ENT_QUOTES, 'UTF-8');?>">

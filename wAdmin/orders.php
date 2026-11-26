@@ -24,6 +24,70 @@ function ordersCopyFileUrlButton($fileName)
     return '<span class="order-file-url-copy" style="display:inline-block;max-width:100%;vertical-align:middle;"><input type="text" class="form-control input-sm order-file-url" readonly="readonly" value="' . $url . '" onclick="this.select();" aria-label="Public file URL" style="display:inline-block;width:260px;max-width:100%;vertical-align:middle;"><button type="button" class="btn btn-default btn-xs" onclick="copyOrderFileUrl(this);">Copy URL</button></span>';
 }
 
+function ordersDownloadZip($conn, $orderID, $fileType)
+{
+    if (!class_exists('ZipArchive')) {
+        http_response_code(500);
+        exit('ZIP downloads require the PHP Zip extension.');
+    }
+    $isOrder = $fileType === 'order' ? 1 : 0;
+    $files = array();
+    $orderResult = mysqli_query($conn, "SELECT orderImg,orderImgNm,shippingDocImg,shippingDocImgNm FROM orders WHERE id=" . (int)$orderID . " LIMIT 1");
+    $order = $orderResult ? mysqli_fetch_assoc($orderResult) : false;
+    if ($order) {
+        $stored = $isOrder ? $order['orderImg'] : $order['shippingDocImg'];
+        $display = $isOrder ? $order['orderImgNm'] : $order['shippingDocImgNm'];
+        if ($stored !== '') $files[] = array('stored' => $stored, 'display' => $display ?: $stored);
+    }
+    $imageResult = mysqli_query($conn, "SELECT fileName,orderImg FROM order_images WHERE orderID=" . (int)$orderID . " AND isOrder=" . $isOrder . " ORDER BY id ASC");
+    while ($imageResult && ($image = mysqli_fetch_assoc($imageResult))) {
+        if ($image['orderImg'] !== '') $files[] = array('stored' => $image['orderImg'], 'display' => $image['fileName'] ?: $image['orderImg']);
+    }
+    $temporaryZip = tempnam(sys_get_temp_dir(), 'order-files-');
+    $zip = new ZipArchive();
+    if (!$temporaryZip || $zip->open($temporaryZip, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+        http_response_code(500);
+        exit('Unable to create the ZIP file.');
+    }
+    $usedNames = array();
+    foreach ($files as $file) {
+        $storedName = basename((string)$file['stored']);
+        $path = realpath(__DIR__ . '/../img/' . $storedName);
+        $imageDirectory = realpath(__DIR__ . '/../img');
+        if (!$path || !$imageDirectory || strpos($path, $imageDirectory . DIRECTORY_SEPARATOR) !== 0 || !is_file($path)) continue;
+        $displayName = basename((string)$file['display']);
+        if (pathinfo($displayName, PATHINFO_EXTENSION) === '') {
+            $extension = pathinfo($storedName, PATHINFO_EXTENSION);
+            if ($extension !== '') $displayName .= '.' . $extension;
+        }
+        $displayName = preg_replace('/[^A-Za-z0-9._ -]/', '_', $displayName) ?: $storedName;
+        $base = pathinfo($displayName, PATHINFO_FILENAME);
+        $extension = pathinfo($displayName, PATHINFO_EXTENSION);
+        $candidate = $displayName;
+        $suffix = 2;
+        while (isset($usedNames[strtolower($candidate)])) {
+            $candidate = $base . '-' . $suffix++ . ($extension !== '' ? '.' . $extension : '');
+        }
+        $usedNames[strtolower($candidate)] = true;
+        $zip->addFile($path, $candidate);
+    }
+    $fileCount = $zip->numFiles;
+    $zip->close();
+    if ($fileCount === 0) {
+        @unlink($temporaryZip);
+        http_response_code(404);
+        exit('No files are available to download.');
+    }
+    $downloadName = ($isOrder ? 'order-files-' : 'shipping-files-') . (int)$orderID . '.zip';
+    header('Content-Type: application/zip');
+    header('Content-Disposition: attachment; filename="' . $downloadName . '"');
+    header('Content-Length: ' . filesize($temporaryZip));
+    header('X-Content-Type-Options: nosniff');
+    readfile($temporaryZip);
+    @unlink($temporaryZip);
+    exit;
+}
+
 ensureLeadPipelineSchema($conn);
 $modifiedDateColumn = mysqli_query($conn, "SHOW COLUMNS FROM orders LIKE 'modifiedDate'");
 if ($modifiedDateColumn && mysqli_num_rows($modifiedDateColumn) === 0) {
@@ -110,6 +174,9 @@ if (isset($_POST['dhlAlertAction'], $_POST['dhlAlertOrderID'])) {
     }
 }
 
+if (isset($_GET['action'], $_GET['id'], $_GET['type']) && $_GET['action'] === 'download_zip' && in_array($_GET['type'], array('order', 'shipping'), true)) {
+    ordersDownloadZip($conn, (int)$_GET['id'], $_GET['type']);
+}
 if(isset($_GET['action']) && $_GET['action'] == "download"){
     if(isset($_GET['ordImg']) && $_GET['ordImg'] != ""){
         downloadFile('../img/'.$_GET['ordImg'],$_GET['ordImg']);
@@ -754,6 +821,7 @@ div#result {
 <div class="form-group order-documents-group">
 <label class="col-md-2 control-label" for="inputHelpText">Order Image</label>
 <div class="col-md-9">
+<p><a class="btn btn-default btn-sm" href="orders.php?action=download_zip&amp;type=order&amp;id=<?=(int)$_GET['id'];?>"><i class="fa fa-file-archive-o" aria-hidden="true"></i> Download all Order Files as ZIP</a></p>
 <table class="table table-bordered table-striped table-condensed mb-none">
 <thead>
 <tr>
@@ -868,6 +936,7 @@ echo '<tr>
 <div class="form-group order-documents-group">
 <label class="col-md-2 control-label" for="inputHelpText">Shipping Docs</label>
 <div class="col-md-9">
+<p><a class="btn btn-default btn-sm" href="orders.php?action=download_zip&amp;type=shipping&amp;id=<?=(int)$_GET['id'];?>"><i class="fa fa-file-archive-o" aria-hidden="true"></i> Download all Shipping Files as ZIP</a></p>
 <table class="table table-bordered table-striped table-condensed mb-none">
 <thead>
 <tr>

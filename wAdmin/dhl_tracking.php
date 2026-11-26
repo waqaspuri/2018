@@ -46,6 +46,9 @@ $formatDate = function ($date) {
     }
     try {
         $dateObject = new DateTime($date);
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date)) {
+            return $dateObject->format('d M Y');
+        }
         return $dateObject->format('d M Y, H:i T');
     } catch (Exception $exception) {
         return $date;
@@ -55,6 +58,9 @@ $statusCode = strtolower((string)$value($statusInfo, 'statusCode', ''));
 $statusClass = preg_replace('/[^a-z0-9_-]/', '', $statusCode);
 $originLocation = $value($originAddress, 'addressLocality', $value($originAddress, 'countryCode'));
 $destinationLocation = $value($destinationAddress, 'addressLocality', $value($destinationAddress, 'countryCode'));
+$estimatedDelivery = $value($shipment, 'estimatedTimeOfDelivery', '');
+$deliveryRemark = $value($shipment, 'estimatedTimeOfDeliveryRemark', '');
+$statusDescription = $value($statusInfo, 'description', $value($statusInfo, 'status', $value($statusInfo, 'statusCode')));
 ?>
 <!doctype html>
 <html lang="en">
@@ -95,7 +101,13 @@ $destinationLocation = $value($destinationAddress, 'addressLocality', $value($de
     <?php else: ?>
         <div class="card">
             <table>
-                <tr><th>Current status</th><td><span class="status <?=$esc($statusClass)?>"><?=$esc($value($statusInfo, 'description'))?></span></td></tr>
+                <tr><th>Current status</th><td><span class="status <?=$esc($statusClass)?>"><?=$esc($statusDescription)?></span></td></tr>
+                <?php if ($statusCode === 'delivered'): ?>
+                    <tr><th>Delivered</th><td><?=$esc($formatDate($value($statusInfo, 'timestamp')))?></td></tr>
+                <?php else: ?>
+                    <tr><th>Estimated delivery</th><td><?=$esc($estimatedDelivery !== '' ? $formatDate($estimatedDelivery) : 'Not provided by DHL')?></td></tr>
+                <?php endif; ?>
+                <?php if ($deliveryRemark !== ''): ?><tr><th>Delivery estimate note</th><td><?=$esc($deliveryRemark)?></td></tr><?php endif; ?>
                 <tr><th>Last update</th><td><?=$esc($formatDate($value($statusInfo, 'timestamp')))?></td></tr>
                 <tr><th>Origin</th><td><?=$esc($originLocation)?></td></tr>
                 <tr><th>Destination</th><td><?=$esc($destinationLocation)?></td></tr>

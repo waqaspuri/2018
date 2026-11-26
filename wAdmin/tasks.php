@@ -956,7 +956,7 @@ echo '<div class="alert alert-warning"><button type="button" class="close" data-
 <div class="col-lg-12">
 <section class="panel">
 <header class="panel-heading">
-<div class="panel-actions"><?php if ($viewWhatsAppWarning): ?> <span class="label label-warning" title="<?=htmlspecialchars($viewWhatsAppWarningText, ENT_QUOTES, 'UTF-8');?>">WhatsApp payload <?=$viewWhatsAppPayloadCount;?>/<?=$viewWhatsAppVariableCount;?></span> &nbsp;<?php endif; ?><a href="<?=$siteUrl;?>tasks.php?action=edit&id=<?=$rowsEdit['id'];?>"><b>Edit</b></a> | <a href="<?=$siteUrl;?>tasks.php"><b>Back</b></a> </div>
+<div class="panel-actions"><?php if ($viewWhatsAppWarning): ?> <span class="label label-warning" title="<?=htmlspecialchars($viewWhatsAppWarningText, ENT_QUOTES, 'UTF-8');?>">WhatsApp payload <?=$viewWhatsAppPayloadCount;?>/<?=$viewWhatsAppVariableCount;?></span> &nbsp;<?php endif; ?><a href="<?=$siteUrl;?>tasks.php?action=edit&id=<?=$rowsEdit['id'];?>"><b>Edit</b></a> | <a title="Requeue task as a draft with empty dates" href="<?=$siteUrl;?>tasks.php?action=requeue&amp;id=<?=(int)$rowsEdit['id'];?>" onclick="return confirm('Create a new draft copy of this task with empty dates?');"><b>Requeue</b></a> | <a href="<?=$siteUrl;?>tasks.php"><b>Back</b></a> </div>
 <h2 class="panel-title">View Tasks</h2>
 </header>
 <div class="panel-body viewFrm">

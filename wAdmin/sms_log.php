@@ -1,7 +1,6 @@
 <?php
 include "include/sessionAdmin.php";  
 include "include/configure.php";
-
 $logClearToken = isset($_SESSION['log_clear_token']) ? (string)$_SESSION['log_clear_token'] : '';
 if ($logClearToken === '') {
     $logClearToken = bin2hex(random_bytes(32));
@@ -23,17 +22,71 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '')
 
 include "include/header.php"; 
 
-$logLimit = max(1, min(500, (int)($_GET['limit'] ?? 50)));
-$emailResult = mysqli_query($conn, "SELECT * FROM sms_log WHERE client LIKE 'EMAIL: %' ORDER BY id DESC LIMIT " . $logLimit);
-$smsResult = mysqli_query($conn, "SELECT * FROM sms_log WHERE client NOT LIKE 'EMAIL: %' AND client NOT LIKE 'WHATSAPP: %' ORDER BY id DESC LIMIT " . $logLimit);
-$whatsAppResult = mysqli_query($conn, "SELECT * FROM sms_log WHERE client LIKE 'WHATSAPP: %' ORDER BY id DESC LIMIT " . $logLimit);
-$emailLogs = $emailResult ? mysqli_fetch_all($emailResult, MYSQLI_ASSOC) : array();
-$smsLogs = $smsResult ? mysqli_fetch_all($smsResult, MYSQLI_ASSOC) : array();
-$whatsAppLogs = $whatsAppResult ? mysqli_fetch_all($whatsAppResult, MYSQLI_ASSOC) : array();
+$activeChannel = in_array(($_GET['channel'] ?? ''), array('email', 'sms', 'whatsapp'), true) ? $_GET['channel'] : 'email';
+$requestedLimit = (int)($_GET['limit'] ?? 25);
+$logLimit = in_array($requestedLimit, array(10, 25, 50, 100), true) ? $requestedLimit : 25;
+$logPage = max(1, (int)($_GET['page'] ?? 1));
+$whereByChannel = array('email' => "client LIKE 'EMAIL: %'", 'sms' => "client LIKE 'SMS: %'", 'whatsapp' => "client LIKE 'WHATSAPP: %'");
+$counts = array();
+foreach ($whereByChannel as $key => $where) {
+    $countResult = mysqli_query($conn, 'SELECT COUNT(*) AS total FROM sms_log WHERE ' . $where);
+    $countRow = $countResult ? mysqli_fetch_assoc($countResult) : array('total' => 0);
+    $counts[$key] = (int)($countRow['total'] ?? 0);
+}
+$totalPages = max(1, (int)ceil($counts[$activeChannel] / $logLimit));
+$logPage = min($logPage, $totalPages);
+$offset = ($logPage - 1) * $logLimit;
+$pageResult = mysqli_query($conn, 'SELECT * FROM sms_log WHERE ' . $whereByChannel[$activeChannel] . ' ORDER BY id DESC LIMIT ' . $logLimit . ' OFFSET ' . $offset);
+$pageLogs = $pageResult ? mysqli_fetch_all($pageResult, MYSQLI_ASSOC) : array();
+$channelLabels = array('email' => 'Email', 'sms' => 'SMS', 'whatsapp' => 'WhatsApp');
+$notice = (string)($_SESSION['communication_log_notice'] ?? '');
+$noticeType = (string)($_SESSION['communication_log_notice_type'] ?? 'info');
+unset($_SESSION['communication_log_notice'], $_SESSION['communication_log_notice_type']);
 ?>
 <style>
-.communication-log-code{margin:0;max-height:240px;overflow:auto;white-space:pre-wrap;word-break:break-word;background:#f7f7f7;border:1px solid #ddd;border-radius:4px;padding:8px;color:#333;font-size:12px}
+.log-channels{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.log-channels a{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid #dbe3eb;border-radius:6px;text-decoration:none}
+.log-channels a[aria-current]{background:#eaf3fa;border-color:#8cb8d5;color:#174766;font-weight:600}
+.log-list{border:1px solid #dbe3eb;border-radius:8px}
+.log-grid{display:grid;grid-template-columns:112px minmax(0,1fr) 72px 210px;align-items:center;gap:12px;padding:10px 14px}
+.log-heading{background:#f3f6f9;color:#475569;font-weight:600;border-radius:8px 8px 0 0}
+.log-entry{border-top:1px solid #e5ebf0}
+.log-entry:nth-child(odd){background:#fbfcfd}
+.log-recipient{overflow-wrap:anywhere;color:#263648}
+.log-date{font-size:12px;color:#526175;white-space:nowrap}
+.log-actions{display:flex;flex-wrap:wrap;gap:6px}
+.log-status{display:inline-block;padding:3px 7px;border-radius:5px;background:#eef2f6;color:#435267;font-size:12px}
+.log-status.sent{background:#e4f4e9;color:#205d38}
+.log-status.failed{background:#fae9e8;color:#8d2e29}
+.log-detail{padding:0 14px 14px}
+.log-detail[hidden]{display:none}
+.log-detail textarea{width:100%;resize:vertical;font-family:monospace;font-size:12px}
+.log-empty{padding:24px;text-align:center;color:#526175}
+.communication-log-pagination{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:16px}
+.communication-log-pagination .pagination{margin:0}
+@media(max-width:991px){
+  .log-heading{display:none}
+  .log-grid{grid-template-columns:minmax(0,1fr) auto;gap:8px}
+  .log-recipient{grid-column:1/-1;grid-row:1}
+  .log-status-cell{text-align:right}
+  .log-actions{grid-column:1/-1}
+}
 </style>
+<script>
+function toggleCommunicationLogDetails(button) {
+    var details = document.getElementById(button.getAttribute('aria-controls'));
+    details.hidden = !details.hidden;
+    button.setAttribute('aria-expanded', String(!details.hidden));
+    button.textContent = details.hidden ? 'Show details' : 'Hide details';
+}
+</script>
+<?php
+function communicationLogDateLabel($timestamp)
+{
+    $date = DateTimeImmutable::createFromFormat('d-m-y h:i:s a', substr($timestamp, strpos($timestamp, ', ') + 2));
+    return $date ? $date->format('d M y, H:i') : $timestamp;
+}
+?>
 
 
 <section role="main" class="content-body">
@@ -57,6 +110,9 @@ $whatsAppLogs = $whatsAppResult ? mysqli_fetch_all($whatsAppResult, MYSQLI_ASSOC
     <?php if (isset($_GET['clear_error'])): ?>
       <div class="alert alert-danger">The logs were not cleared. Please refresh the page and try again.</div>
     <?php endif; ?>
+    <?php if ($notice !== ''): ?>
+      <div class="alert alert-<?=htmlspecialchars($noticeType, ENT_QUOTES, 'UTF-8');?>"><?=htmlspecialchars($notice, ENT_QUOTES, 'UTF-8');?></div>
+    <?php endif; ?>
     <div class="clearfix" style="margin-bottom:15px">
       <form method="post" class="pull-right" onsubmit="return confirm('Clear all Email, SMS, and WhatsApp logs? This cannot be undone.');">
         <input type="hidden" name="action" value="clear_all_logs">
@@ -64,97 +120,71 @@ $whatsAppLogs = $whatsAppResult ? mysqli_fetch_all($whatsAppResult, MYSQLI_ASSOC
         <button type="submit" class="btn btn-danger">Clear All Logs</button>
       </form>
     </div>
-    <ul class="nav nav-tabs" role="tablist" style="margin-bottom:15px">
-      <li class="active"><a href="#emailLogs" role="tab" data-toggle="tab">Email <span class="badge"><?=count($emailLogs);?></span></a></li>
-      <li><a href="#smsLogs" role="tab" data-toggle="tab">SMS <span class="badge"><?=count($smsLogs);?></span></a></li>
-      <li><a href="#whatsAppLogs" role="tab" data-toggle="tab">WhatsApp <span class="badge"><?=count($whatsAppLogs);?></span></a></li>
-    </ul>
-    <div class="tab-content">
-      <div class="tab-pane active" id="emailLogs">
-        <div class="table-responsive">
-    <table class="table table-striped table-hover">
-      <thead>
-        <tr>
-          <th width="25%" style="padding-left:10px">Date</th>
-          <th width="10%">Type</th>
-          <th width="25%">Recipient</th>
-          <th width="30%">Subject / Gateway ID</th>
-          <th width="10%">Status</th>
-        </tr>
-      </thead>
-      <tbody>
-        <?php foreach ($emailLogs as $row) {
-          $recipientLabel = substr((string)$row['client'], 7);
-          $statusLabel = (string)$row['api_response'];
-          $successfulLog = strpos($statusLabel, 'SENT') === 0;
-        ?>
-          <tr>
-            <td><?=htmlspecialchars((string)$row['time_stamp'], ENT_QUOTES, 'UTF-8');?></td>
-            <td>Email</td>
-            <td><pre class="communication-log-code"><code><?=htmlspecialchars($recipientLabel, ENT_QUOTES, 'UTF-8');?></code></pre></td>
-            <td><pre class="communication-log-code"><code><?=htmlspecialchars((string)$row['api_data'], ENT_QUOTES, 'UTF-8');?></code></pre></td>
-            <td><pre class="communication-log-code"><code><?=htmlspecialchars($statusLabel, ENT_QUOTES, 'UTF-8');?></code></pre></td>
-          </tr>
-        <?php } ?>
-        <?php if (!$emailLogs): ?><tr><td colspan="5" class="text-center text-muted">No email logs found.</td></tr><?php endif; ?>
-      </tbody>
-    </table>
-  </div>
+    <nav class="log-channels" aria-label="Communication channels">
+      <?php foreach ($channelLabels as $channelKey => $channelLabel): ?>
+        <a href="?channel=<?=$channelKey;?>&amp;limit=<?=$logLimit;?>" <?=$channelKey === $activeChannel ? 'aria-current="page"' : '';?>>
+          <?=$channelLabel;?> <span class="badge"><?=$counts[$channelKey];?></span>
+        </a>
+      <?php endforeach; ?>
+    </nav>
+    <div class="log-list" aria-label="<?=$channelLabels[$activeChannel];?> dispatch history">
+      <div class="log-grid log-heading" aria-hidden="true">
+        <span>Date</span><span>Recipient</span><span>Status</span><span>Actions</span>
       </div>
-      <div class="tab-pane" id="smsLogs">
-        <div class="table-responsive">
-          <table class="table table-striped table-hover">
-            <thead><tr><th width="25%" style="padding-left:10px">Date</th><th width="25%">Recipient</th><th width="30%">Message / Gateway ID</th><th width="20%">Status</th></tr></thead>
-            <tbody>
-              <?php foreach ($smsLogs as $row) {
-                $statusLabel = (string)$row['api_response'];
-                $successfulLog = $statusLabel === 'OK';
-              ?>
-                <tr>
-                  <td><?=htmlspecialchars((string)$row['time_stamp'], ENT_QUOTES, 'UTF-8');?></td>
-                  <td><pre class="communication-log-code"><code><?=htmlspecialchars((string)$row['client'], ENT_QUOTES, 'UTF-8');?></code></pre></td>
-                  <td><pre class="communication-log-code"><code><?=htmlspecialchars((string)$row['api_data'], ENT_QUOTES, 'UTF-8');?></code></pre></td>
-                  <td><pre class="communication-log-code"><code><?=htmlspecialchars($statusLabel, ENT_QUOTES, 'UTF-8');?></code></pre></td>
-                </tr>
-              <?php } ?>
-              <?php if (!$smsLogs): ?><tr><td colspan="4" class="text-center text-muted">No SMS logs found.</td></tr><?php endif; ?>
-            </tbody>
-          </table>
-        </div>
-      </div>
-      <div class="tab-pane" id="whatsAppLogs">
-        <div class="table-responsive">
-          <table class="table table-striped table-hover">
-            <thead><tr><th width="20%" style="padding-left:10px">Date</th><th width="20%">Recipient</th><th width="40%">Template / Variables</th><th width="20%">Status</th></tr></thead>
-            <tbody>
-              <?php foreach ($whatsAppLogs as $row) {
-                $statusLabel = (string)$row['api_response'];
-                $successfulLog = strpos($statusLabel, 'SENT:') === 0;
-                $recipientLabel = substr((string)$row['client'], 10);
-                $requestData = json_decode((string)$row['api_data'], true);
-                $requestLabel = is_array($requestData) ? json_encode($requestData, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : (string)$row['api_data'];
-              ?>
-                <tr>
-                  <td><?=htmlspecialchars((string)$row['time_stamp'], ENT_QUOTES, 'UTF-8');?></td>
-                  <td><pre class="communication-log-code"><code><?=htmlspecialchars($recipientLabel, ENT_QUOTES, 'UTF-8');?></code></pre></td>
-                  <td><pre class="communication-log-code"><code><?=htmlspecialchars($requestLabel, ENT_QUOTES, 'UTF-8');?></code></pre></td>
-                  <td><pre class="communication-log-code"><code><?=htmlspecialchars($statusLabel, ENT_QUOTES, 'UTF-8');?></code></pre></td>
-                </tr>
-              <?php } ?>
-              <?php if (!$whatsAppLogs): ?><tr><td colspan="4" class="text-center text-muted">No WhatsApp logs found.</td></tr><?php endif; ?>
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <?php foreach ($pageLogs as $row):
+        $id = (int)$row['id'];
+        $recipient = substr((string)$row['client'], strlen($activeChannel) + 2);
+        $status = trim((string)$row['api_response']);
+        $sent = $activeChannel === 'sms' ? strcasecmp($status, 'OK') === 0 : strpos($status, 'SENT') === 0;
+        $statusText = $sent ? 'Sent' : 'Failed';
+        if (strpos($status, 'SKIPPED') === 0) $statusText = 'Skipped';
+        if (strpos($status, 'PREVIEW') === 0) $statusText = 'Preview';
+        if ($status === '') $statusText = 'Unknown';
+        $payload = json_decode((string)$row['api_data'], true);
+        $canEdit = ($activeChannel === 'email' && !empty($payload['content']))
+            || ($activeChannel === 'sms' && isset($payload['message']))
+            || ($activeChannel === 'whatsapp' && !empty($payload['templetName']));
+        $timestamp = (string)$row['time_stamp'];
+      ?>
+        <article class="log-entry">
+          <div class="log-grid">
+            <span class="log-date" title="<?=htmlspecialchars($timestamp, ENT_QUOTES, 'UTF-8');?>"><?=htmlspecialchars(communicationLogDateLabel($timestamp), ENT_QUOTES, 'UTF-8');?></span>
+            <span class="log-recipient"><?=htmlspecialchars($recipient, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');?></span>
+            <span class="log-status-cell"><span class="log-status <?=strtolower($statusText);?>"><?=$statusText;?></span></span>
+            <div class="log-actions">
+              <button type="button" class="btn btn-default btn-sm" aria-expanded="false" aria-controls="log-detail-<?=$id;?>" onclick="toggleCommunicationLogDetails(this)">Show details</button>
+              <?php if ($canEdit): ?>
+                <a class="btn btn-primary btn-sm" href="bulkMessages.php?copy_log=<?=$id;?>">Edit &amp; resend</a>
+              <?php endif; ?>
+            </div>
+          </div>
+          <div class="log-detail" id="log-detail-<?=$id;?>" hidden>
+            <label for="log-text-<?=$id;?>">Saved message and dispatch status</label>
+            <textarea id="log-text-<?=$id;?>" class="form-control" rows="6" readonly><?=htmlspecialchars("Status: " . $status . "\n\n" . (string)$row['api_data'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');?></textarea>
+          </div>
+        </article>
+      <?php endforeach; ?>
+      <?php if (!$pageLogs): ?><div class="log-empty">No <?=$channelLabels[$activeChannel];?> logs found.</div><?php endif; ?>
     </div>
+    <div class="communication-log-pagination">
     <form method="get" class="form-inline">
-      <label for="limit">Recent logs per category&nbsp;</label>
+      <input type="hidden" name="channel" value="<?=htmlspecialchars($activeChannel, ENT_QUOTES, 'UTF-8');?>">
+      <label for="limit">Rows per page&nbsp;</label>
       <select class="form-control" id="limit" name="limit" onchange="this.form.submit()">
-        <?php foreach (array(10, 25, 50, 100, 250, 500) as $limitOption): ?>
+        <?php foreach (array(10, 25, 50, 100) as $limitOption): ?>
           <option value="<?=$limitOption;?>" <?=$logLimit === $limitOption ? 'selected' : '';?>><?=$limitOption;?></option>
         <?php endforeach; ?>
       </select>
     </form>
+    <span class="communication-log-summary">Showing <?=($counts[$activeChannel] ? $offset + 1 : 0);?>–<?=min($offset + $logLimit, $counts[$activeChannel]);?> of <?=$counts[$activeChannel];?></span>
+    <?php if ($totalPages > 1): ?><nav aria-label="Communication log pages"><ul class="pagination">
+      <li class="<?=$logPage <= 1 ? 'disabled' : '';?>"><a href="?channel=<?=$activeChannel;?>&amp;limit=<?=$logLimit;?>&amp;page=<?=max(1, $logPage - 1);?>" aria-label="Previous">&laquo;</a></li>
+      <?php $pageStart = max(1, $logPage - 2); $pageEnd = min($totalPages, $logPage + 2); for ($pageNumber = $pageStart; $pageNumber <= $pageEnd; $pageNumber++): ?>
+        <li class="<?=$pageNumber === $logPage ? 'active' : '';?>"><a href="?channel=<?=$activeChannel;?>&amp;limit=<?=$logLimit;?>&amp;page=<?=$pageNumber;?>"><?=$pageNumber;?></a></li>
+      <?php endfor; ?>
+      <li class="<?=$logPage >= $totalPages ? 'disabled' : '';?>"><a href="?channel=<?=$activeChannel;?>&amp;limit=<?=$logLimit;?>&amp;page=<?=min($totalPages, $logPage + 1);?>" aria-label="Next">&raquo;</a></li>
+    </ul></nav><?php endif; ?>
+    </div>
   </div>
 </section>
 </section>

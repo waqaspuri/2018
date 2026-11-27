@@ -67,6 +67,63 @@ $whatsAppPreviewErrors = array();
 $whatsAppTemplateKey = (string)($_POST['whatsAppTemplate'] ?? '');
 $campaignValues = isset($_POST['campaignValues']) && is_array($_POST['campaignValues']) ? array_values($_POST['campaignValues']) : array();
 $mediaUri = trim((string)($_POST['mediaUri'] ?? ''));
+$draftSubject = (string)($_POST['subject'] ?? '');
+$draftMessage = (string)($_POST['message'] ?? '');
+$copyLogID = max(0, (int)($_GET['copy_log'] ?? 0));
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && $copyLogID > 0) {
+    $result = mysqli_query($conn, 'SELECT client, api_data FROM sms_log WHERE id=' . $copyLogID);
+    $record = $result ? mysqli_fetch_assoc($result) : null;
+    $saved = json_decode($record['api_data'] ?? '', true);
+    [$prefix, $label] = array_pad(explode(': ', $record['client'] ?? '', 2), 2, '');
+    $savedChannel = strtolower($prefix);
+    $noticeClass = 'warning';
+    $notice = 'This history record has no reusable message data.';
+    if (is_array($saved) && in_array($savedChannel, array('email', 'sms', 'whatsapp'), true)) {
+        $channel = $savedChannel;
+        $noticeClass = 'info';
+        $notice = 'Copied from history. Review the draft and recipients before sending.';
+        $destination = trim((string)($saved['destination'] ?? $saved['sendTo'] ?? explode('|', $label, 2)[0]));
+        if ($channel === 'email') {
+            $content = (string)($saved['content'] ?? '');
+            if (preg_match('/^Subject: ([^\r\n]*)\r?\n\r?\n(.*)$/s', $content, $parts)) {
+                $draftSubject = preg_replace('/ \[attachments: .*\]$/', '', $parts[1]);
+                $content = $parts[2];
+            }
+            $draftMessage = nl2br(htmlspecialchars($content, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));
+            $notice .= ' Add any original attachments and BCC again.';
+        } elseif ($channel === 'sms') {
+            $draftMessage = (string)($saved['message'] ?? '');
+        } else {
+            foreach ($whatsAppTemplates as $key => $template) {
+                if ($template['name'] === ($saved['templetName'] ?? null)) {
+                    $whatsAppTemplateKey = (string)$key;
+                    break;
+                }
+            }
+            $campaignValues = is_array($saved['exampleArr'] ?? null) ? $saved['exampleArr'] : array();
+            $mediaUri = (string)($saved['mediaUri'] ?? '');
+            if ($whatsAppTemplateKey === '') $notice .= ' The original template is unavailable. Select an approved template.';
+        }
+        $normalizeDestination = static function ($value) use ($channel) {
+            if ($channel === 'email') return strtolower(trim((string)$value));
+            return preg_replace('/^00/', '', preg_replace('/\D/', '', (string)$value));
+        };
+        $target = $normalizeDestination($destination);
+        $matches = array();
+        $contacts = mysqli_query($conn, 'SELECT id, type, email, mobileNumber FROM customers WHERE type IN (1,2,3,4)');
+        while ($target !== '' && $contacts && ($contact = mysqli_fetch_assoc($contacts))) {
+            if ($normalizeDestination($contact[$channel === 'email' ? 'email' : 'mobileNumber']) === $target) $matches[] = $contact;
+        }
+        if (count($matches) === 1) {
+            $typeID = (int)$matches[0]['type'];
+            $recipientType = array(1 => 'customer', 2 => 'vendor', 3 => 'contact', 4 => 'agent')[$typeID];
+            $selectedIDs = array((int)$matches[0]['id']);
+        } else {
+            $noticeClass = 'warning';
+            $notice .= ' Select a recipient manually. The saved destination (' . $destination . ') did not match exactly one contact.';
+        }
+    }
+}
 $previewOnly = (($_POST['bulkAction'] ?? '') === 'preview_whatsapp');
 
 function bulkWhatsAppPhone($value)
@@ -532,9 +589,9 @@ include "include/header.php";
 <div class="form-group"><label>Template values</label><div id="campaignVariableFields"></div><p class="help-block">Contact fields fill automatically. Enter campaign values manually for product or offer details, even when the product is new and not in the database.</p></div>
 <div class="form-group"><label for="mediaUri">Product image or media URL <span class="text-muted">(optional; one public URL)</span></label><input class="form-control" style="width:100%" type="url" name="mediaUri" id="mediaUri" value="<?=htmlspecialchars($mediaUri, ENT_QUOTES, 'UTF-8');?>" placeholder="https://example.com/product.jpg"><p class="help-block">Use a publicly accessible image URL. The approved WhatsApp template must support a media header for this to be accepted.</p></div>
 </div>
-<div class="form-group" id="subjectGroup"><label for="subject">Subject</label><input class="form-control" style="width:100%" type="text" name="subject" id="subject" maxlength="255" value="<?=htmlspecialchars($_POST['subject'] ?? '', ENT_QUOTES, 'UTF-8');?>"></div>
+<div class="form-group" id="subjectGroup"><label for="subject">Subject</label><input class="form-control" style="width:100%" type="text" name="subject" id="subject" maxlength="255" value="<?=htmlspecialchars($draftSubject, ENT_QUOTES, 'UTF-8');?>"></div>
 <div class="form-group" id="bccGroup"><label for="bcc">BCC email <span class="text-muted">(optional)</span></label><input class="form-control" style="width:100%" type="email" name="bcc" id="bcc" value="<?=htmlspecialchars($_POST['bcc'] ?? '', ENT_QUOTES, 'UTF-8');?>" placeholder="Leave blank if not needed"><p class="help-block">The BCC recipient receives a copy of each bulk email. This field may be left empty.</p></div>
-<div class="form-group" id="messageGroup" style="width:100%"><label for="message">Message</label><textarea class="form-control" style="width:100%;min-height:180px" name="message" id="message"><?=htmlspecialchars($_POST['message'] ?? '', ENT_QUOTES, 'UTF-8');?></textarea>
+<div class="form-group" id="messageGroup" style="width:100%"><label for="message">Message</label><textarea class="form-control" style="width:100%;min-height:180px" name="message" id="message"><?=htmlspecialchars($draftMessage, ENT_QUOTES, 'UTF-8');?></textarea>
 <p class="help-block">Email supports rich formatting. SMS is sent as plain text. Merge tags: <code>{company_name}</code>, <code>{contact_name}</code>, <code>{email}</code>, <code>{mobile}</code></p></div>
 <div class="form-group" id="attachmentGroup" style="width:100%"><label for="attachments">Attachments</label><input class="form-control" type="file" name="attachments[]" id="attachments" multiple accept=".pdf,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tif,.tiff,application/pdf,image/jpeg,image/png,image/gif,image/webp,image/bmp,image/tiff"><p class="help-block">Attach multiple PDF or image files (maximum <?=number_format($maxAttachmentFileBytes / 1048576, 1);?> MB each, <?=number_format($maxAttachmentTotalBytes / 1048576, 1);?> MB total). Files are sent as attachments, not embedded images.</p></div>
 <button type="button" class="btn btn-default" id="emailSmsPreviewButton" onclick="showBulkPreview()">Preview message</button>

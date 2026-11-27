@@ -60,9 +60,9 @@ if ($trackedNotesResult && mysqli_num_rows($trackedNotesResult) > 0) {
         $trackedOrderUrl = 'orders.php?action=view&amp;id='.(int)$trackedNoteRow['orderID'];
         $trackedOrderLabel = trim((string)$trackedNoteRow['invoiceNo']);
         if ($trackedOrderLabel === '') $trackedOrderLabel = '#'.(int)$trackedNoteRow['orderID'];
-        echo '<li class="dashboard-order-item"><div class="dashboard-order-info"><div class="dashboard-order-title"><a href="'.$trackedNoteUrl.'">'.htmlspecialchars($trackedNoteTitle,ENT_QUOTES,'UTF-8').'</a><a class="dashboard-order-reference" href="'.$trackedOrderUrl.'">Order '.htmlspecialchars($trackedOrderLabel,ENT_QUOTES,'UTF-8').'</a></div>';
+        echo '<li class="dashboard-order-item"><div class="dashboard-order-info"><div class="dashboard-order-title"><a href="'.$trackedNoteUrl.'">'.orderNoteDisplayText($trackedNoteTitle, $trackedNoteRow['id']).'</a><a class="dashboard-order-reference" href="'.$trackedOrderUrl.'">Order '.htmlspecialchars($trackedOrderLabel,ENT_QUOTES,'UTF-8').'</a></div>';
         if (trim((string)$trackedNoteRow['prodName']) !== '') echo '<div class="dashboard-order-product"><span>'.htmlspecialchars((string)$trackedNoteRow['prodName'],ENT_QUOTES,'UTF-8').'</span></div>';
-        if ($trackedNoteText !== '') echo '<div class="dashboard-order-parties"><span>'.htmlspecialchars((string)stringTxtLimit($trackedNoteText,180),ENT_QUOTES,'UTF-8').'</span></div>';
+        if ($trackedNoteText !== '') echo '<div class="dashboard-order-parties"><span>'.orderNoteDisplayText(stringTxtLimit($trackedNoteText, 180), $trackedNoteRow['id']).'</span></div>';
         $trackedNoteActivity = !empty($trackedNoteRow['modifiedDate']) ? $trackedNoteRow['modifiedDate'] : $trackedNoteRow['createdDate'];
         echo '<div class="dashboard-order-date">Updated '.htmlspecialchars((string)viewDtTm($trackedNoteActivity),ENT_QUOTES,'UTF-8').'</div></div>';
         echo '<a class="dashboard-order-button dashboard-order-view" href="'.$trackedOrderUrl.'">View order <span aria-hidden="true">→</span></a></li>';

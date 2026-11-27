@@ -586,7 +586,7 @@ if(isset($_GET['action']) && $_GET['action'] == "view"){
 <div class="order-note-capsule-list">
 <?php if ($orderNotes): foreach ($orderNotes as $orderNote): ?>
     <a class="order-note-capsule" href="orderNotes.php?action=edit&amp;id=<?=rawurlencode((string)$orderNote['id']);?>&amp;oID=<?=rawurlencode((string)$id);?>" title="Edit this note">
-        <span class="order-note-capsule-text"><?=htmlspecialchars((string)($orderNote['orderTitle'] ?? ''), ENT_QUOTES, 'UTF-8');?></span>
+        <span class="order-note-capsule-text"><?=orderNoteDisplayText($orderNote['orderTitle'], $orderNote['id']);?></span>
         <span class="order-note-capsule-date"><?=htmlspecialchars((string)viewDtTm($orderNote['createdDate'] ?? ''), ENT_QUOTES, 'UTF-8');?></span>
     </a>
 <?php endforeach; else: ?>

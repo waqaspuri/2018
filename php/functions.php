@@ -9,6 +9,22 @@ ini_set('error_log', __DIR__ . '/php_errors.log');
 if (function_exists('mysqli_report')) {
   mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 }
+function orderNoteDisplayText($text, $noteID)
+{
+    $colors = array('primary', 'success', 'info', 'warning', 'danger');
+    $colorIndex = crc32((string)$noteID) % count($colors);
+    return preg_replace_callback(
+        '/\+\+([^+\r\n]+)\+\+/',
+        static function ($match) use ($colors, &$colorIndex) {
+            $label = trim($match[1]);
+            if ($label === '') return $match[0];
+            $color = $colors[$colorIndex++ % count($colors)];
+            return '<span class="label label-' . $color . '">' . $label . '</span>';
+        },
+        htmlspecialchars((string)$text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
+    );
+}
+
 function stringTxtLimit($strng, $wordLimit)
 {
   if (strlen($strng) > $wordLimit) {

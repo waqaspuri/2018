@@ -181,7 +181,7 @@ if ($search !== '') {
     $safeSearch = mysqli_real_escape_string($conn, $search);
     $sqlSrch = " AND (orderTitle LIKE '%" . $safeSearch . "%' OR orderNote LIKE '%" . $safeSearch . "%') ";
 }
-$sqlSeller = "SELECT id,orderTitle,trackNote,createdDate FROM order_notes WHERE orderID='" . $orderID . "' " . $sqlSrch . " ORDER BY id DESC limit $eu, $limit";
+$sqlSeller = "SELECT id,orderTitle,orderNote,trackNote,createdDate FROM order_notes WHERE orderID='" . $orderID . "' " . $sqlSrch . " ORDER BY id DESC limit $eu, $limit";
 $sqltot = "SELECT id FROM order_notes WHERE orderID='" . $orderID . "' " . $sqlSrch . " ORDER BY id DESC";
 
 $resultSeller= mysqli_query($conn,$sqlSeller);
@@ -192,9 +192,14 @@ if (@mysqli_num_rows($resultSeller)!=0){
 $sno=$start;
 while($rows=mysqli_fetch_assoc($resultSeller)){
 $sno++;
+$noteLabel = orderNoteDisplayText($rows['orderTitle'], $rows['id']);
+preg_match_all('/\+\+([^+\r\n]+)\+\+/', strip_tags((string)$rows['orderNote']), $bodyTags);
+if ($bodyTags[0]) {
+    $noteLabel = orderNoteDisplayText($rows['orderTitle'] . ' ' . implode(' ', $bodyTags[0]), $rows['id']);
+}
 echo '<tr>
 <td>&nbsp; '.$sno.'</td>
-<td>'.$rows['orderTitle'].'</td>
+<td>'.$noteLabel.'</td>
 <td align="center">'.((int)$rows['trackNote'] === 1 ? '<span class="label label-info">Yes</span>' : '&mdash;').'</td>
 <td>'.viewDtTm($rows['createdDate']).'</td>
 <td align="center">

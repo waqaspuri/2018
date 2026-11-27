@@ -119,7 +119,7 @@ if (!$selectedLead) {
 }
 $selectedNotes = array();
 if ($selectedLead) {
-    $notesResult = mysqli_query($conn, "SELECT orderTitle,orderNote,createdDate FROM order_notes WHERE orderID='" . $selectedLeadID . "' ORDER BY id DESC LIMIT 10");
+    $notesResult = mysqli_query($conn, "SELECT id,orderTitle,orderNote,createdDate FROM order_notes WHERE orderID='" . $selectedLeadID . "' ORDER BY id DESC LIMIT 10");
     while ($notesResult && ($noteRow = mysqli_fetch_assoc($notesResult))) {
         $selectedNotes[] = $noteRow;
     }
@@ -276,8 +276,8 @@ include "include/header.php";
                             $noteText = trim(strip_tags($noteText));
                         ?>
                         <div class="lead-note-item">
-                            <strong><?=$escape($note['orderTitle'])?></strong>
-                            <div style="margin-top:5px;"><?=nl2br($escape($noteText))?></div>
+                            <strong><?=orderNoteDisplayText($note['orderTitle'], $note['id'])?></strong>
+                            <div style="margin-top:5px;"><?=nl2br(orderNoteDisplayText($noteText, $note['id']))?></div>
                             <small class="text-muted"><?=($note['createdDate'] ? $escape(viewDtTm($note['createdDate'])) : '')?></small>
                         </div>
                         <?php endforeach; ?>

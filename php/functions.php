@@ -427,13 +427,6 @@ function posInvoiceNo()
   $rows = mysqli_fetch_assoc($sql);
   return ($rows['invoiceNo'] + 1);
 }
-function posDraftInvoiceNo()
-{
-  global $conn;
-  $sql = mysqli_query($conn, "SELECT invoiceNo FROM pos_sale_billing_draft order by id desc");
-  $rows = mysqli_fetch_assoc($sql);
-  return ($rows['invoiceNo'] + 1);
-}
 function posHSCode($id)
 {
   global $conn;

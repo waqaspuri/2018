@@ -112,11 +112,10 @@ To do List
 <li class="<?=($basePth=="contactBook.php")?'nav-active':'';?>" ><a href="<?=$siteUrl?>contactBook.php"><i class="fa fa-book" aria-hidden="true"></i> <span>Manage Contacts</span> </a> </li>
 <li class="<?=($basePth=="products.php")?'nav-active':'';?>" ><a href="<?=$siteUrl?>products.php"><i class="fa fa-list" aria-hidden="true"></i> <span>Manage Products</span> </a> </li>
 <li class="<?=($basePth=="database_backup.php")?'nav-active':'';?>" ><a href="<?=$siteUrl?>database_backup.php"><i class="fa fa-database" aria-hidden="true"></i> <span>MySQL Backup</span> </a> </li>
-<li class="nav-parent <?=($basePth=="posSaleDrafts.php" || $basePth=="posProductStocks.php" || $basePth=="posPayments.php" || $basePth=="posUnitTypes.php" || $basePth=="posBuyers.php" || $basePth=="posSettings.php" || $basePth=="posGoodDeclaration.php" || $basePth=="posProducts.php" || $basePth=="posSale.php" || $basePth=="posPurchase.php")?'nav-active nav-expanded':'';?>" > <a> <i class="fa fa-usd" aria-hidden="true"></i> <span>Manage POS</span> </a>
+<li class="nav-parent <?=($basePth=="posProductStocks.php" || $basePth=="posPayments.php" || $basePth=="posUnitTypes.php" || $basePth=="posBuyers.php" || $basePth=="posSettings.php" || $basePth=="posGoodDeclaration.php" || $basePth=="posProducts.php" || $basePth=="posSale.php" || $basePth=="posPurchase.php")?'nav-active nav-expanded':'';?>" > <a> <i class="fa fa-usd" aria-hidden="true"></i> <span>Manage POS</span> </a>
 <ul class="nav nav-children">
 <li><a href="<?=$siteUrl?>posSale.php?action=add">Add Sales Tax Invoice</a> </li>
 <li><a href="<?=$siteUrl?>posSale.php">Manage Sales</a> </li>
-<li><a href="<?=$siteUrl?>posSaleDrafts.php">Manage Draft Invoices</a> </li>
 <li><a href="<?=$siteUrl?>posPayments.php">Manage Payments</a> </li>
 <li><a href="<?=$siteUrl?>posBuyers.php">Manage Buyers</a> </li>
 <li><a href="<?=$siteUrl?>posProducts.php?action=add">Add New Product</a> </li>

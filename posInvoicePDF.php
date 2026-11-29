@@ -92,7 +92,12 @@ $pdfCnt.='<div class="visitReportTb"><table border="0" style="width:100%;font-fa
 <td>6</td>
 <td>7</td>
 </tr>';
-$sqlPrd = mysqli_query($conn,"SELECT * FROM pos_sale_order_products WHERE posSaleBillingID='".$rowsInv['id']."' ");
+$showGD = (int)($rowsInv['isShowGD'] ?? 0) === 1;
+$sqlPrd = mysqli_query($conn, "SELECT line.*, gd.igmNo AS gdNumber
+    FROM pos_sale_order_products AS line
+    LEFT JOIN pos_products AS product ON product.id = line.productID
+    LEFT JOIN pos_category AS gd ON gd.id = product.posCategoryID
+    WHERE line.posSaleBillingID = " . (int)$rowsInv['id'] . " ORDER BY line.id ASC");
 $numRowPrd = mysqli_num_rows($sqlPrd);
 $totalAmt = 0;
 $ttQty = $pttAmt = $ptaxAmt = 0;
@@ -101,11 +106,15 @@ $sno=0;
 while($rows = mysqli_fetch_assoc($sqlPrd)){
 $sno++;
 $prodNm = explode("(H.S Code:",$rows['productName']);
+$gdNumber = trim((string)($rows['gdNumber'] ?? ''));
+$gdLine = $showGD && $gdNumber !== ''
+    ? '<br /><span style="font-size:9pt">GD No. ' . htmlspecialchars($gdNumber, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</span>'
+    : '';
 $tAmt = $rows['valueOfGood'];//($rows['productQty']*$rows['productPrice']); 
 $taxAmt = priceFormat(($rows['prodTax']/100) * $tAmt);
 $pdfCnt.='<tr class="invPrd">
 <td align="left">'.$rows['productQty'].' '.$rows['prodUnit'].'</td>
-<td align="left">'.$prodNm[0].' (H.S Code: '.substr($prodNm[1] ?? '',0,5).')</td>
+<td align="left">'.$prodNm[0].' (H.S Code: '.substr($prodNm[1] ?? '',0,5).')'.$gdLine.'</td>
 <td align="right"> &nbsp;</td>
 <td align="right">'.priceFormatRound($tAmt).'&nbsp; </td>
 <td align="right">'.priceFormatRound($rows['prodTax']).'%&nbsp; </td>

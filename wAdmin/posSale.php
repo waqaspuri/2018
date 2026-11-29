@@ -1,54 +1,78 @@
 <?php
 include "include/sessionAdmin.php";  
 include "include/configure.php";
-if((isset($_POST['submit']) && $_POST['submit']=="Submit") || (isset($_POST['submit']) && $_POST['submit']=="Draft")){
-if(isset($_POST['action']) && $_POST['action']=="add"){
-$prodNm = $_POST['productID'];
-$prodQty = $_POST['qty'];
-$prodTax = $_POST['tax'];
-$prodRate = $_POST['rate'];
-$prodValue = $_POST['prodValue'];   
-if(count($prodNm)>0){
-$sqlCst = mysqli_query($conn,"select * from pos_buyers WHERE id='".$_POST['customerID']."'");
-$rowCst = mysqli_fetch_assoc($sqlCst);
-$isShowGD = isset($_POST['isShowGD']) && (string)$_POST['isShowGD'] === '1' ? 1 : 0;
-$isDraft = isset($_POST['submit']) && $_POST['submit'] === 'Draft' ? 1 : 0;
-$initialGrandTotal = 0;
-mysqli_query($conn,"INSERT INTO pos_sale_billing (saleNote,isShowGD,isDraft,grandTotal,invoiceNo,ntn,gst,termSale,invoiceRef,invoiceDate,posBuyerID,name,address,telephone,createdDate)  VALUES ('".mysqli_real_escape_string($conn,$_POST['saleNote'] ?? '')."',$isShowGD,$isDraft,'$initialGrandTotal','".mysqli_real_escape_string($conn,$_POST['invoiceNo'] ?? '')."','".mysqli_real_escape_string($conn,$rowCst['ntn'] ?? '')."','".mysqli_real_escape_string($conn,$rowCst['gst'] ?? '')."','".mysqli_real_escape_string($conn,$_POST['termSale'] ?? '')."','".mysqli_real_escape_string($conn,$_POST['invoiceRef'] ?? '')."','".mysqli_real_escape_string($conn,sqlDtFormat($_POST['invoiceDate'] ?? ''))."','".mysqli_real_escape_string($conn,$_POST['customerID'] ?? '')."','".mysqli_real_escape_string($conn,$rowCst['name'] ?? '')."','".mysqli_real_escape_string($conn,$rowCst['address'] ?? '')."','".mysqli_real_escape_string($conn,$rowCst['telephone'] ?? '')."','".currDateTimeGmt()."')");
-$orderID = mysqli_insert_id($conn); 
-$totalAmt = 0;
-foreach($prodNm as $key=>$prodNm){ 
-if($prodNm!=""){
-$prodNmAry = @explode("-",$prodNm);
-$prodNm = $prodNmAry[0];
-$sqlPrd = mysqli_query($conn,"select description,hsCode,prodQuantity,posUnitTypeID from pos_products WHERE id='".$prodNm."'");
-$rowPrd = mysqli_fetch_assoc($sqlPrd);
-$prdNm = $rowPrd['description'].' (H.S Code: '.$rowPrd['hsCode'].')';
-mysqli_query($conn,"INSERT INTO pos_sale_order_products (valueOfGood,prodUnit,prodTax,productName,productQty,productPrice,posSaleBillingID,productID) VALUES ('".mysqli_real_escape_string($conn,$prodValue[$key])."','".mysqli_real_escape_string($conn,posUnitType($rowPrd['posUnitTypeID']))."','".mysqli_real_escape_string($conn,$prodTax[$key])."','".mysqli_real_escape_string($conn,$prdNm)."','".mysqli_real_escape_string($conn,$prodQty[$key])."','".mysqli_real_escape_string($conn,$prodRate[$key])."','".mysqli_real_escape_string($conn,$orderID)."','".mysqli_real_escape_string($conn,$prodNm)."')");
-$newQty = $rowPrd['prodQuantity']-$prodQty[$key];
-mysqli_query($conn,"UPDATE pos_products SET prodQuantity='".mysqli_real_escape_string($conn,$newQty)."' WHERE id='".$prodNm."'");
-$tAmt =  $prodValue[$key];//($prodQty[$key]*$prodRate[$key]); 
-$taxAmt = priceFormat(($prodTax[$key]/100) * $tAmt);
-$totalAmt+=($tAmt+$taxAmt);
-}
-}
-$grndTotal = priceFormat($totalAmt);
-mysqli_query($conn,"UPDATE pos_sale_billing SET grandTotal='".$grndTotal."' WHERE id='".$orderID."' ");
+$saleError = '';
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'add') {
+    $saleQuery = static function ($sql) use ($conn) {
+        $result = mysqli_query($conn, $sql);
+        if ($result === false) throw new RuntimeException(mysqli_error($conn));
+        return $result;
+    };
 
-$sqlBln = mysqli_query($conn,"SELECT balAmt FROM pos_buyer_account where posBuyerID='".$_POST['customerID']."' ORDER BY id DESC");
-$rowBln = mysqli_fetch_assoc($sqlBln);				
+    try {
+        if (!mysqli_begin_transaction($conn)) throw new RuntimeException('Could not start sale transaction.');
+        $prodNm = $_POST['productID'] ?? array();
+        $prodQty = $_POST['qty'] ?? array();
+        $prodTax = $_POST['tax'] ?? array();
+        $prodRate = $_POST['rate'] ?? array();
+        $prodValue = $_POST['prodValue'] ?? array();
+        if (!is_array($prodNm) || !array_filter($prodNm)) {
+            throw new DomainException('Add at least one item before saving the invoice.');
+        }
+        $sqlCst = $saleQuery("select * from pos_buyers WHERE id='".(int)($_POST['customerID'] ?? 0)."'");
+        $rowCst = mysqli_fetch_assoc($sqlCst);
+        if (!$rowCst) throw new DomainException('Select a valid buyer.');
+        $isShowGD = isset($_POST['isShowGD']) && (string)$_POST['isShowGD'] === '1' ? 1 : 0;
+        $isDraft = 0;
+        $initialGrandTotal = 0;
+        $saleQuery("INSERT INTO pos_sale_billing (saleNote,isShowGD,isDraft,grandTotal,invoiceNo,ntn,gst,termSale,invoiceRef,invoiceDate,posBuyerID,name,address,telephone,createdDate)  VALUES ('".mysqli_real_escape_string($conn,$_POST['saleNote'] ?? '')."',$isShowGD,$isDraft,'$initialGrandTotal','".mysqli_real_escape_string($conn,$_POST['invoiceNo'] ?? '')."','".mysqli_real_escape_string($conn,$rowCst['ntn'] ?? '')."','".mysqli_real_escape_string($conn,$rowCst['gst'] ?? '')."','".mysqli_real_escape_string($conn,$_POST['termSale'] ?? '')."','".mysqli_real_escape_string($conn,$_POST['invoiceRef'] ?? '')."','".mysqli_real_escape_string($conn,sqlDtFormat($_POST['invoiceDate'] ?? ''))."','".mysqli_real_escape_string($conn,$_POST['customerID'] ?? '')."','".mysqli_real_escape_string($conn,$rowCst['name'] ?? '')."','".mysqli_real_escape_string($conn,$rowCst['address'] ?? '')."','".mysqli_real_escape_string($conn,$rowCst['telephone'] ?? '')."','".currDateTimeGmt()."')");
+        $orderID = mysqli_insert_id($conn);
+        $totalAmt = 0;
+        foreach ($prodNm as $key => $productSelection) {
+            if ($productSelection === "") continue;
+            $prodNmAry = explode("-", $productSelection, 2);
+            $prodNm = (int)$prodNmAry[0];
+            $quantity = $prodQty[$key] ?? null;
+            if (!is_numeric($quantity) || !is_finite((float)$quantity) || (float)$quantity <= 0) {
+                throw new DomainException('Every item must have a quantity greater than zero.');
+            }
+            $quantitySql = mysqli_real_escape_string($conn, (string)$quantity);
+            $saleQuery("UPDATE pos_products SET prodQuantity = prodQuantity - '$quantitySql' WHERE id = $prodNm AND prodQuantity >= '$quantitySql'");
+            if (mysqli_affected_rows($conn) !== 1) {
+                throw new DomainException('An item no longer has enough stock. Check the remaining quantity and try again.');
+            }
+            $sqlPrd = $saleQuery("select description,hsCode,prodQuantity,posUnitTypeID from pos_products WHERE id='".$prodNm."'");
+            $rowPrd = mysqli_fetch_assoc($sqlPrd);
+            $prdNm = $rowPrd['description'].' (H.S Code: '.$rowPrd['hsCode'].')';
+            $saleQuery("INSERT INTO pos_sale_order_products (valueOfGood,prodUnit,prodTax,productName,productQty,productPrice,posSaleBillingID,productID) VALUES ('".mysqli_real_escape_string($conn,$prodValue[$key])."','".mysqli_real_escape_string($conn,posUnitType($rowPrd['posUnitTypeID']))."','".mysqli_real_escape_string($conn,$prodTax[$key])."','".mysqli_real_escape_string($conn,$prdNm)."','".mysqli_real_escape_string($conn,$prodQty[$key])."','".mysqli_real_escape_string($conn,$prodRate[$key])."','".mysqli_real_escape_string($conn,$orderID)."','".mysqli_real_escape_string($conn,$prodNm)."')");
+            $tAmt =  $prodValue[$key];
+            $taxAmt = priceFormat(($prodTax[$key]/100) * $tAmt);
+            $totalAmt+=($tAmt+$taxAmt);
+        }
+        $grndTotal = priceFormat($totalAmt);
+        $saleQuery("UPDATE pos_sale_billing SET grandTotal='".$grndTotal."' WHERE id='".$orderID."' ");
 
-$debitAmt  = 0;
-$creditAmt = $grndTotal;
-$debitAmt  = 0;
-$creditAmt = $grndTotal;
-$balAmt    = $rowBln['balAmt']+$creditAmt;
-mysqli_query($conn,"INSERT INTO pos_buyer_account (posSaleID,posBuyerID,invoiceNo,isDelete,deleteReason,paymentMethod,paymentDate,paymentStatus,bankDetails,paymentFile,creditAmt,debitAmt,balAmt,createdDate) VALUES 
-('".mysqli_real_escape_string($conn,$orderID)."','".mysqli_real_escape_string($conn,$_POST['customerID'] ?? '')."','".mysqli_real_escape_string($conn,$_POST['invoiceNo'] ?? '')."','0','','".mysqli_real_escape_string($conn,$_POST['termSale'] ?? '')."','".mysqli_real_escape_string($conn,sqlDtFormat($_POST['invoiceDate'] ?? ''))."','".mysqli_real_escape_string($conn,'Paid')."','".mysqli_real_escape_string($conn,$_POST['bankDetails'] ?? '')."','".mysqli_real_escape_string($conn,$uploadfile ?? '')."','".mysqli_real_escape_string($conn,$creditAmt)."','".mysqli_real_escape_string($conn,$debitAmt)."','".mysqli_real_escape_string($conn,$balAmt)."','".currDateTimeGmt()."')");
-header("location: posSale.php?act=1");
+        $sqlBln = $saleQuery("SELECT balAmt FROM pos_buyer_account where posBuyerID='".$_POST['customerID']."' ORDER BY id DESC");
+        $rowBln = mysqli_fetch_assoc($sqlBln);
+
+        $debitAmt  = 0;
+        $creditAmt = $grndTotal;
+        $balAmt    = ($rowBln['balAmt'] ?? 0)+$creditAmt;
+        $saleQuery("INSERT INTO pos_buyer_account (posSaleID,posBuyerID,invoiceNo,isDelete,deleteReason,paymentMethod,paymentDate,paymentStatus,bankDetails,paymentFile,creditAmt,debitAmt,balAmt,createdDate) VALUES
+        ('".mysqli_real_escape_string($conn,$orderID)."','".mysqli_real_escape_string($conn,$_POST['customerID'] ?? '')."','".mysqli_real_escape_string($conn,$_POST['invoiceNo'] ?? '')."','0','','".mysqli_real_escape_string($conn,$_POST['termSale'] ?? '')."','".mysqli_real_escape_string($conn,sqlDtFormat($_POST['invoiceDate'] ?? ''))."','".mysqli_real_escape_string($conn,'Paid')."','".mysqli_real_escape_string($conn,$_POST['bankDetails'] ?? '')."','".mysqli_real_escape_string($conn,$uploadfile ?? '')."','".mysqli_real_escape_string($conn,$creditAmt)."','".mysqli_real_escape_string($conn,$debitAmt)."','".mysqli_real_escape_string($conn,$balAmt)."','".currDateTimeGmt()."')");
+        if (!mysqli_commit($conn)) throw new RuntimeException('Could not commit sale transaction.');
+        header('Location: posSale.php?act=1', true, 303);
+        exit;
+    } catch (Throwable $exception) {
+        mysqli_rollback($conn);
+        if ($exception instanceof DomainException) {
+            $saleError = $exception->getMessage();
+        } else {
+            error_log('POS invoice save failed: ' . $exception->getMessage());
+            $saleError = 'The invoice could not be saved. Please try again.';
+        }
+    }
 }
-}
-}	
 if(isset($_GET['act']) && $_GET['act']=="delete"){
 $sqlPOSBln = mysqli_query($conn,"SELECT grandTotal,id,posBuyerID,invoiceNo FROM pos_sale_billing where id='".$_GET['id']."'");
 $rowPOSBln = mysqli_fetch_assoc($sqlPOSBln);		
@@ -293,7 +317,7 @@ $hdTxt = 'Add';
 <?php
 $prdOptn="";
 $prodSno=0;
-$sqlPrd = mysqli_query($conn,"SELECT pc.igmDate,p.id,p.description,p.hsCode,p.prodQuantity,p.prodValue,ut.title,p.prodSaleTax FROM pos_category as pc,pos_products as p,pos_unit_types as ut WHERE pc.id=p.posCategoryID AND p.prodQuantity<>0 AND p.posUnitTypeID=ut.id ORDER BY p.itemNo ASC");
+$sqlPrd = mysqli_query($conn,"SELECT pc.igmDate,p.id,p.description,p.hsCode,p.prodQuantity,p.prodValue,ut.title,p.prodSaleTax FROM pos_category as pc,pos_products as p,pos_unit_types as ut WHERE pc.id=p.posCategoryID AND p.prodQuantity > 0 AND p.posUnitTypeID=ut.id ORDER BY p.itemNo ASC");
 while($rowsPrd = mysqli_fetch_assoc($sqlPrd)){						
 $prodSno++;
 $prdOptn.="<option value='".$rowsPrd['id']."-".$rowsPrd['prodValue']."-".$rowsPrd['prodQuantity']."-".$rowsPrd['prodSaleTax']."' rel='".$rowsPrd['id']."' >".$prodSno.". ".$rowsPrd['description']." - ".$rowsPrd['prodQuantity']."".$rowsPrd['title']." - ".$rowsPrd['igmDate']." - ".$rowsPrd['hsCode']."</option>";
@@ -303,11 +327,16 @@ $prdOptn.="<option value='".$rowsPrd['id']."-".$rowsPrd['prodValue']."-".$rowsPr
 $(function(){
 $('#invoiceDate').datepicker({ daysOfWeekDisabled: [0] });
 });
+var nextSaleItemIndex = 1;
 function createGridDocs(tid){
-var objTable = document.getElementById(tid); var tablerows=parseInt(objTable.rows.length); var objTableRow = objTable.insertRow(tablerows); var tabrow = tablerows; var i = tablerows; objTableRow.id = "row_c_"+i; var objTableRowCell0 = objTableRow.insertCell(0); var objTableRowCell1 = objTableRow.insertCell(1);  var objTableRowCell2 = objTableRow.insertCell(2); var objTableRowCell3 = objTableRow.insertCell(3);  var objTableRowCell4 = objTableRow.insertCell(4); var objTableRowCell5 = objTableRow.insertCell(5); var objTableRowCell6 = objTableRow.insertCell(6); var objTableRowCell7 = objTableRow.insertCell(7);   objTableRowCell0.innerHTML="<select class='form-control prodField' onChange='prodID("+i+")' id='productID"+i+"' name='productID[]' id='class_"+i+"' required><option value=''>- Select -</option><?=$prdOptn?></select>";   objTableRowCell1.innerHTML="<input type='number' onChange='prodRate("+i+")' id='prodRate"+i+"' placeholder='Rate' rel='"+i+"' name='rate[]' min='0' step='any' class='form-control prodRate' required >";  objTableRowCell2.innerHTML="<input type='number' onChange='prodQty("+i+")' placeholder='Qty' name='qty[]' id='prodQty"+i+"' min='0' step='any' class='form-control prodQty' rel='"+i+"' required >";
+var objTable = document.getElementById(tid); var tablerows=parseInt(objTable.rows.length); var objTableRow = objTable.insertRow(tablerows); var i = nextSaleItemIndex++; objTableRow.id = "row_c_"+i; var objTableRowCell0 = objTableRow.insertCell(0); var objTableRowCell1 = objTableRow.insertCell(1);  var objTableRowCell2 = objTableRow.insertCell(2); var objTableRowCell3 = objTableRow.insertCell(3);  var objTableRowCell4 = objTableRow.insertCell(4); var objTableRowCell5 = objTableRow.insertCell(5); var objTableRowCell6 = objTableRow.insertCell(6); var objTableRowCell7 = objTableRow.insertCell(7);   objTableRowCell0.innerHTML="<select class='form-control prodField' onChange='prodID("+i+")' id='productID"+i+"' name='productID[]' id='class_"+i+"' required><option value=''>- Select -</option><?=$prdOptn?></select>";   objTableRowCell1.innerHTML="<input type='number' onChange='prodRate("+i+")' id='prodRate"+i+"' placeholder='Rate' rel='"+i+"' name='rate[]' min='0' step='any' class='form-control prodRate' required >";  objTableRowCell2.innerHTML="<input type='number' onChange='prodQty("+i+")' placeholder='Qty' name='qty[]' id='prodQty"+i+"' min='0' step='any' class='form-control prodQty' rel='"+i+"' required >";
 objTableRowCell3.innerHTML="<input type='number' min='0' step='any' value='' onChange='prodValue("+i+")' name='prodValue[]' id='prodValue"+i+"' class='form-control prodValue' rel='"+i+"' >";  objTableRowCell4.innerHTML="<input type='number' onChange='prodTax("+i+")' rel='"+i+"' placeholder='Tax' name='tax[]' min='0' step='any' id='prodTax"+i+"' class='form-control prodTax' required >";  objTableRowCell5.innerHTML="<input type='text' value='' id='prodSaleTax"+i+"' class='form-control prodSaleTax' rel='"+i+"' readonly='readonly' >";  objTableRowCell6.innerHTML="<input type='text' value='' id='prodGrandTotal"+i+"' class='form-control prodGrandTotal' rel='"+i+"' readonly='readonly' >";  objTableRowCell7.innerHTML="<a href='#class_"+i+"' onclick='removeRow1(this)' title='Delete'><i class='fa fa-times delIcon'></i></a>"; 
 }
-function removeRow1(src){ var i=src.parentNode.parentNode.rowIndex; var objTable = document.getElementById('table_exend'); var objTableRows = parseInt(objTable.rows.length); var objLastRow; document.getElementById("table_exend").deleteRow(i); }
+function removeRow1(src) {
+    src.closest('tr').remove();
+    calculateSum();
+    return false;
+}
 function prodID(id){
 var prodSaleTxAry = $("#productID"+id).val();var pSaleTx =  prodSaleTxAry.split("-");
 var pRate = $("#prodRate"+id).val(pSaleTx[1]); 
@@ -385,6 +414,9 @@ $invDate = date("d-m-Y", strtotime("+1 day", strtotime(getLastInvoiceDate())));
 <h2 class="panel-title"><?=$hdTxt;?> Billing</h2>
 </header>
 <div class="panel-body">
+<?php if ($saleError !== ''): ?>
+<div class="alert alert-danger" role="alert"><?=htmlspecialchars($saleError, ENT_QUOTES, 'UTF-8');?></div>
+<?php endif; ?>
 <form class="form-horizontal form-bordered" method="post" enctype="multipart/form-data">
 <div class="form-group">
 <div class="col-md-6">
@@ -587,8 +619,8 @@ $sqlSrch = " AND month(invoiceDate)='".$dtAry[1]."' AND YEAR(invoiceDate)='".$dt
 $drf = 0;
 if(isset($_GET['d'])){ $drf = $_GET['d']; }
 
-$sqlSeller = "SELECT * FROM pos_sale_billing WHERE createdDate<>'' ".$sqlSrch." ORDER BY id DESC  limit $eu, $limit";
-$sqltot = "SELECT id FROM pos_sale_billing WHERE createdDate<>'' ".$sqlSrch." ORDER BY id DESC";
+$sqlSeller = "SELECT * FROM pos_sale_billing WHERE 1=1 ".$sqlSrch." ORDER BY id DESC LIMIT $eu, $limit";
+$sqltot = "SELECT id FROM pos_sale_billing WHERE 1=1 ".$sqlSrch;
 
 $resultSeller= mysqli_query($conn,$sqlSeller);
 $resulttot=mysqli_query($conn,$sqltot);

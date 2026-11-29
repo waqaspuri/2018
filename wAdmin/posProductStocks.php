@@ -19,15 +19,23 @@ include "include/header.php";
 <h2 class="panel-title">Manage Product Stocks</h2>
 </header>
 <div class="panel-body">
+<?php
+$search = trim((string)($_GET['q'] ?? ''));
+$hideZero = ($_GET['hide_zero'] ?? '') === '1';
+$searchUrl = 'posProductStocks.php?q=' . rawurlencode($search);
+$page_name = $searchUrl . ($hideZero ? '&amp;hide_zero=1' : '');
+$toggleUrl = $searchUrl . ($hideZero ? '' : '&amp;hide_zero=1');
+?>
 <div class="form-group">
 <div class="col-md-6">
 <form class="form-horizontal form-bordered" method="get">
-<input type="text" style="width:80%;float:left" class="form-control" name="q" value="<?=(isset($_GET['q'])?$_GET['q']:'')?>" placeholder="Search" id="inputDefault"  >
+<?php if ($hideZero): ?><input type="hidden" name="hide_zero" value="1"><?php endif; ?>
+<input type="text" style="width:80%;float:left" class="form-control" name="q" value="<?=htmlspecialchars($search, ENT_QUOTES, 'UTF-8');?>" placeholder="Search" id="inputDefault"  >
 <button class="btn btn-primary" name="submit" value="Submit">GO</button>
 </form> <span class="hintTxt">Search :-  Name, Mobile, GST.</span>
 </div>
 <div class="col-md-6" align="right">
-&nbsp;
+<a class="btn <?=$hideZero ? 'btn-primary' : 'btn-default';?>" href="<?=$toggleUrl;?>"><?=$hideZero ? 'Show zero quantities' : 'Hide zero quantities';?></a>
 </div>
 </div>	
 <div class="table-responsive">
@@ -38,18 +46,30 @@ include "include/header.php";
 <th width="35%">Name</th>
 <th width="10%">Open Qty</th>
 <th width="10%">Remaining Qty</th>
-<th width="20%">Opening Balance</th>
-<th width="20%">Outstanding Stock</th>
+<th width="20%">Opening Stock Amount</th>
+<th width="20%">Remaining Stock Amount</th>
 </tr>
 </thead>
 <tbody>
 <?php
-$page_name="posProductStocks.php?q=".(isset($_GET['q']) ? $_GET['q'] : '');
-if(!isset($_REQUEST["start"])) {
-$start = 0;
+function renderStockAmounts($value, $salesTax)
+{
+    $amounts = array(
+        'Value before tax' => $value,
+        'Sales tax' => $salesTax,
+        'Total incl. tax' => $value + $salesTax,
+    );
+    echo '<dl style="margin:0;min-width:160px">';
+    foreach ($amounts as $label => $amount) {
+        $emphasis = $label === 'Total incl. tax' ? 'font-weight:bold;border-top:1px solid #ddd;padding-top:4px;' : '';
+        echo '<div style="display:flex;justify-content:space-between;gap:8px;margin:3px 0;' . $emphasis . '">'
+            . '<dt style="font-weight:inherit">' . $label . '</dt>'
+            . '<dd style="white-space:nowrap">Rs. ' . number_format($amount, 2) . '</dd></div>';
+    }
+    echo '</dl>';
 }
-else
-$start = $_REQUEST["start"];
+
+$start = max(0, (int)($_GET['start'] ?? 0));
 
 $eu = ($start - 0);
 $limit = 20;
@@ -57,8 +77,12 @@ $this1 = $eu + $limit;
 $back = $eu - $limit;
 $next = $eu + $limit;
 $sqlSrch = "";
-if(isset($_GET['q']) && $_GET['q']!=""){
-$sqlSrch = " AND (p.itemNo LIKE '%".$_GET['q']."%' OR p.description LIKE '%".$_GET['q']."%' OR p.hsCode LIKE '%".$_GET['q']."%') ";
+if ($search !== '') {
+    $safeSearch = mysqli_real_escape_string($conn, $search);
+    $sqlSrch = " AND (p.itemNo LIKE '%$safeSearch%' OR p.description LIKE '%$safeSearch%' OR p.hsCode LIKE '%$safeSearch%') ";
+}
+if ($hideZero) {
+    $sqlSrch .= " AND p.prodQuantity <> 0 ";
 }
 $sqlSeller = "SELECT p.*,ut.title FROM pos_products as p,pos_unit_types as ut where ut.id=p.posUnitTypeID ".$sqlSrch." ORDER BY p.id DESC limit $eu, $limit";
 $sqltot = "SELECT p.id FROM pos_products as p,pos_unit_types as ut where ut.id=p.posUnitTypeID ".$sqlSrch." ORDER BY p.id DESC";
@@ -80,7 +104,6 @@ $numRowsPrdCmp = mysqli_num_rows($sqlPrdCmp);
 if($numRowsPrdCmp>0){
 $ttCmp =$ttST = 0;
 while($rowCP = mysqli_fetch_assoc($sqlPrdCmp)){
-$sno++;
 $tAmt =  $rowCP['valueOfGood'];
 $taxAmt = priceFormat(($rowCP['prodTax']/100) * $tAmt);
 $ttST+=$taxAmt;
@@ -97,21 +120,20 @@ echo '<tr>
 '.(($rows['prodQuantity']<0)?'<br /><span class="redTxt">NEGATIVE QTY</span>':'').'</a></td>
 <td>'.$rows['prodQtyOrg'].''.$rows['title'].'</td>
 <td>'.$rows['prodQuantity'].''.$rows['title'].'</td>
-<td align="center">';
+<td>';
 
-echo 'Rs.'.$taxAmt.' (S)<hr style="margin:5px 0"  />Rs.'.priceFormatRound($totalVal).' (V)<hr style="margin:5px 0"  /><b>Rs.'.priceFormatRound($totalVal+$taxAmt).'(T)</b>';
+renderStockAmounts($totalVal, $taxAmt);
 echo '</td>
-<td align="center">';
-$taxAmt = priceFormat(($rows['prodSaleTax']/100) * $totalVal);
+<td>';
 $totalCompt = ($taxAmt-$ttST);
 $totalSaleAmt = ($totalVal-$ttCmp);
-echo 'Rs.'.priceFormatRound($totalCompt).' (S)<hr style="margin:5px 0"  />Rs.'.priceFormatRound($totalSaleAmt).' (V) <hr style="margin:5px 0"  /><b>Rs.'.priceFormatRound($totalCompt+$totalSaleAmt).'(T)</b>';
+renderStockAmounts($totalSaleAmt, $totalCompt);
 echo '</td>
 </tr>';
 }
 ?>
 <tr>
-<td colspan="7">
+<td colspan="6">
 <?php
 echo "<table align = 'center' width='100%'><tr><td  align='left' width='30%'>";
 if($back >=0) { 
@@ -138,7 +160,7 @@ echo "</td></tr></table>";
 </tr><?php
 }else{
 echo "<tr>
-<td colspan='7' align='center'>No Data Found.</td>
+<td colspan='6' align='center'>No Data Found.</td>
 </tr>";
 } ?>
 </tbody>

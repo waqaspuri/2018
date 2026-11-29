@@ -245,7 +245,7 @@ $action = 'add';
 <?php
 $prdOptn="";
 $prodSno=0;
-$sqlPrd = mysqli_query($conn,"SELECT pc.igmDate,p.id,p.description,p.prodQuantity,p.prodValue,ut.title,p.prodSaleTax FROM pos_category as pc,pos_products as p,pos_unit_types as ut WHERE pc.id=p.posCategoryID AND p.prodQuantity<>0 AND p.posUnitTypeID=ut.id ORDER BY p.itemNo ASC");
+$sqlPrd = mysqli_query($conn,"SELECT pc.igmDate,p.id,p.description,p.prodQuantity,p.prodValue,ut.title,p.prodSaleTax FROM pos_category as pc,pos_products as p,pos_unit_types as ut WHERE pc.id=p.posCategoryID AND p.prodQuantity > 0 AND p.posUnitTypeID=ut.id ORDER BY p.itemNo ASC");
 while($rowsPrd = mysqli_fetch_assoc($sqlPrd)){						
 $prodSno++;
 $prdOptn.="<option value='".$rowsPrd['id']."-".$rowsPrd['prodValue']."-".$rowsPrd['prodQuantity']."-".$rowsPrd['prodSaleTax']."' rel='".$rowsPrd['id']."' >".$prodSno.". ".$rowsPrd['description']." - ".$rowsPrd['prodQuantity']."".$rowsPrd['title']." - ".$rowsPrd['igmDate']."</option>";
@@ -255,11 +255,16 @@ $prdOptn.="<option value='".$rowsPrd['id']."-".$rowsPrd['prodValue']."-".$rowsPr
 $(function(){
 $('#invoiceDate').datepicker({ daysOfWeekDisabled: [0] });
 });
+var nextSaleItemIndex = 1;
 function createGridDocs(tid){
-var objTable = document.getElementById(tid); var tablerows=parseInt(objTable.rows.length); var objTableRow = objTable.insertRow(tablerows); var tabrow = tablerows; var i = tablerows; objTableRow.id = "row_c_"+i; var objTableRowCell0 = objTableRow.insertCell(0); var objTableRowCell1 = objTableRow.insertCell(1);  var objTableRowCell2 = objTableRow.insertCell(2); var objTableRowCell3 = objTableRow.insertCell(3);  var objTableRowCell4 = objTableRow.insertCell(4); var objTableRowCell5 = objTableRow.insertCell(5); var objTableRowCell6 = objTableRow.insertCell(6); var objTableRowCell7 = objTableRow.insertCell(7);   objTableRowCell0.innerHTML="<select class='form-control prodField' onChange='prodID("+i+")' id='productID"+i+"' name='productID[]' id='class_"+i+"' required><option value=''>- Select -</option><?=$prdOptn?></select>";   objTableRowCell1.innerHTML="<input type='number' onChange='prodRate("+i+")' id='prodRate"+i+"' placeholder='Rate' rel='"+i+"' name='rate[]' min='0' step='any' class='form-control prodRate' required >";  objTableRowCell2.innerHTML="<input type='number' onChange='prodQty("+i+")' placeholder='Qty' name='qty[]' id='prodQty"+i+"' min='0' step='any' class='form-control prodQty' rel='"+i+"' required >";
+var objTable = document.getElementById(tid); var tablerows=parseInt(objTable.rows.length); var objTableRow = objTable.insertRow(tablerows); var i = nextSaleItemIndex++; objTableRow.id = "row_c_"+i; var objTableRowCell0 = objTableRow.insertCell(0); var objTableRowCell1 = objTableRow.insertCell(1);  var objTableRowCell2 = objTableRow.insertCell(2); var objTableRowCell3 = objTableRow.insertCell(3);  var objTableRowCell4 = objTableRow.insertCell(4); var objTableRowCell5 = objTableRow.insertCell(5); var objTableRowCell6 = objTableRow.insertCell(6); var objTableRowCell7 = objTableRow.insertCell(7);   objTableRowCell0.innerHTML="<select class='form-control prodField' onChange='prodID("+i+")' id='productID"+i+"' name='productID[]' id='class_"+i+"' required><option value=''>- Select -</option><?=$prdOptn?></select>";   objTableRowCell1.innerHTML="<input type='number' onChange='prodRate("+i+")' id='prodRate"+i+"' placeholder='Rate' rel='"+i+"' name='rate[]' min='0' step='any' class='form-control prodRate' required >";  objTableRowCell2.innerHTML="<input type='number' onChange='prodQty("+i+")' placeholder='Qty' name='qty[]' id='prodQty"+i+"' min='0' step='any' class='form-control prodQty' rel='"+i+"' required >";
 objTableRowCell3.innerHTML="<input type='number' min='0' step='any' value='' onChange='prodValue("+i+")' name='prodValue[]' id='prodValue"+i+"' class='form-control prodValue' rel='"+i+"' >";  objTableRowCell4.innerHTML="<input type='number' onChange='prodTax("+i+")' rel='"+i+"' placeholder='Tax' name='tax[]' min='0' step='any' id='prodTax"+i+"' class='form-control prodTax' required >";  objTableRowCell5.innerHTML="<input type='text' value='' id='prodSaleTax"+i+"' class='form-control prodSaleTax' rel='"+i+"' readonly='readonly' >";  objTableRowCell6.innerHTML="<input type='text' value='' id='prodGrandTotal"+i+"' class='form-control prodGrandTotal' rel='"+i+"' readonly='readonly' >";  objTableRowCell7.innerHTML="<a href='#class_"+i+"' onclick='removeRow1(this)' title='Delete'><i class='fa fa-times delIcon'></i></a>"; 
 }
-function removeRow1(src){ var i=src.parentNode.parentNode.rowIndex; var objTable = document.getElementById('table_exend'); var objTableRows = parseInt(objTable.rows.length); var objLastRow; document.getElementById("table_exend").deleteRow(i); }
+function removeRow1(src) {
+    src.closest('tr').remove();
+    calculateSum();
+    return false;
+}
 function prodID(id){
 var prodSaleTxAry = $("#productID"+id).val();var pSaleTx =  prodSaleTxAry.split("-");
 var pRate = $("#prodRate"+id).val(pSaleTx[1]); 

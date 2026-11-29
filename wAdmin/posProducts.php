@@ -145,7 +145,6 @@ $numRowsPrdCmp = mysqli_num_rows($sqlPrdCmp);
 if($numRowsPrdCmp>0){
 $ttCmp =$ttST = 0;
 while($rowCP = mysqli_fetch_assoc($sqlPrdCmp)){
-$sno++;
 $tAmt =  $rowCP['valueOfGood'];
 $taxAmt = priceFormat(($rowCP['prodTax']/100) * $tAmt);
 $ttST+=$taxAmt;

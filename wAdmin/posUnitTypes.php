@@ -16,6 +16,8 @@ header("location: posUnitTypes.php?act=3");
 }
 $action = "add";
 $hdTxt="Add New";
+$title = '';
+$id = 0;
 if(isset($_GET['action']) && $_GET['action']=="edit"){
 $sqlEdit = mysqli_query($conn,"SELECT * FROM pos_unit_types WHERE id='".$_GET['id']."'");
 $rowsEdit = mysqli_fetch_assoc($sqlEdit);
@@ -49,7 +51,7 @@ if(isset($_GET['action']) && ($_GET['action']=="add" || $_GET['action']=="edit")
 <div class="form-group">
 <label class="col-md-2 control-label" for="inputDefault">Name</label>
 <div class="col-md-9">
-<input type="text" class="form-control" name="title" value="<?=$title?>" id="inputDefault" >
+<input type="text" class="form-control" name="title" value="<?=htmlspecialchars($title, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');?>" id="inputDefault" >
 <span class="hintTxt">i.e. Ltr, KG etc</span>
 </div>
 </div>

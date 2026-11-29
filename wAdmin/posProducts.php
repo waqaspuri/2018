@@ -536,7 +536,12 @@ echo "</tbody>
 </section>
 </div>
 </section>
-<?php }else{  ?>
+<?php }else{
+$search = trim((string)($_GET['q'] ?? ''));
+$hideZero = ($_GET['hide_zero'] ?? '') === '1';
+$page_name = 'posProducts.php?q=' . rawurlencode($search) . ($hideZero ? '&amp;hide_zero=1' : '');
+$toggleUrl = 'posProducts.php?q=' . rawurlencode($search) . ($hideZero ? '' : '&amp;hide_zero=1');
+?>
 <section role="main" class="content-body">
 <header class="page-header">
 <h2>Manage Products</h2>
@@ -568,12 +573,13 @@ echo '<div class="alert alert-info"><button type="button" class="close" data-dis
 <div class="form-group">
 <div class="col-md-6">
 <form class="form-horizontal form-bordered" method="get">
+<?php if ($hideZero): ?><input type="hidden" name="hide_zero" value="1"><?php endif; ?>
 <input type="text" style="width:80%;float:left" class="form-control" name="q" value="<?=htmlspecialchars((string)($_GET['q'] ?? ''), ENT_QUOTES, 'UTF-8')?>" placeholder="Search product or item number" id="inputDefault"  >
 <button class="btn btn-primary" name="submit" value="Submit">GO</button>
 </form> <span class="hintTxt">Search by product description or item number.</span>
 </div>
 <div class="col-md-6" align="right">
-&nbsp;
+<a class="btn <?=$hideZero ? 'btn-primary' : 'btn-default';?>" href="<?=$toggleUrl;?>"><?=$hideZero ? 'Show zero quantities' : 'Hide zero quantities';?></a>
 </div>
 </div>	
 <div class="table-responsive">
@@ -589,9 +595,7 @@ echo '<div class="alert alert-info"><button type="button" class="close" data-dis
 </thead>
 <tbody>
 <?php
-$search = trim((string)($_GET['q'] ?? ''));
 $safeSearch = mysqli_real_escape_string($conn, $search);
-$page_name = "posProducts.php?q=" . rawurlencode($search);
 $start = max(0, (int)($_GET["start"] ?? 0));
 
 $eu = ($start - 0); 
@@ -602,6 +606,9 @@ $next = $eu + $limit;
 $sqlSrch = "";
 if ($search !== "") {
     $sqlSrch = " AND (p.itemNo LIKE '%" . $safeSearch . "%' OR p.description LIKE '%" . $safeSearch . "%') ";
+}
+if ($hideZero) {
+    $sqlSrch .= " AND p.prodQuantity <> 0 ";
 }
 $sqlSeller = "SELECT p.*,ut.title FROM pos_products as p,pos_unit_types as ut where ut.id=p.posUnitTypeID ".$sqlSrch." ORDER BY p.id DESC limit $eu, $limit";
 $sqltot = "SELECT p.id FROM pos_products as p,pos_unit_types as ut where ut.id=p.posUnitTypeID ".$sqlSrch." ORDER BY p.id DESC";

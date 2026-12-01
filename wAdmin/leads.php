@@ -78,7 +78,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     throw new RuntimeException('Could not insert lead.');
                 }
                 $orderID = (int)mysqli_insert_id($conn);
-                if ($note !== '' && !mysqli_query($conn, "INSERT INTO order_notes (orderID,statusID,orderTitle,orderNote,trackNote,createdDate) VALUES ('" . $orderID . "','1','Lead created','" . mysqli_real_escape_string($conn, $note) . "','1','" . $values['createdDate'] . "')")) {
+                if ($note !== '' && !mysqli_query($conn, "INSERT INTO order_notes (orderID,statusID,orderTitle,orderNote,trackNote,createdDate) VALUES ('" . $orderID . "','1','','" . mysqli_real_escape_string($conn, $note) . "','0','" . $values['createdDate'] . "')")) {
                     throw new RuntimeException('Could not insert lead note.');
                 }
             }
@@ -428,7 +428,9 @@ include "include/header.php";
                             $noteText = trim(strip_tags($noteText));
                         ?>
                         <div class="lead-note-item">
-                            <strong><?=orderNoteDisplayText($note['orderTitle'], $note['id'])?></strong>
+                            <?php if (trim((string)$note['orderTitle']) !== '' && $note['orderTitle'] !== 'Lead created'): ?>
+                                <strong><?=orderNoteDisplayText($note['orderTitle'], $note['id'])?></strong>
+                            <?php endif; ?>
                             <div style="margin-top:5px;"><?=nl2br(orderNoteDisplayText($noteText, $note['id']))?></div>
                             <small class="text-muted"><?=($note['createdDate'] ? $escape(viewDtTm($note['createdDate'])) : '')?></small>
                         </div>

@@ -35,7 +35,8 @@ $dtAry = explode(" ",currDateTimeGmt());
 </header>
 <div class="dashboard-orders-panel">
 <?php
-$trackedNoteCountResult = mysqli_query($conn, "SELECT COUNT(*) AS total FROM order_notes WHERE trackNote='1'");
+$dashboardTrackedNotesFilter = "n.trackNote='1' AND TRIM(n.orderTitle)<>'Lead created'";
+$trackedNoteCountResult = mysqli_query($conn, "SELECT COUNT(*) AS total FROM order_notes AS n WHERE " . $dashboardTrackedNotesFilter);
 $trackedNoteCountRow = $trackedNoteCountResult ? mysqli_fetch_assoc($trackedNoteCountResult) : array('total' => 0);
 $trackedNoteCount = (int)$trackedNoteCountRow['total'];
 ?>
@@ -48,7 +49,7 @@ $trackedNotesResult = mysqli_query($conn, "SELECT n.id,n.orderID,n.orderTitle,n.
     FROM order_notes AS n
     JOIN orders AS o ON o.id=n.orderID
     LEFT JOIN products AS p ON p.id=o.productID
-    WHERE n.trackNote='1'
+    WHERE " . $dashboardTrackedNotesFilter . "
     ORDER BY COALESCE(n.modifiedDate,n.createdDate) DESC,n.id DESC
     LIMIT 5");
 if ($trackedNotesResult && mysqli_num_rows($trackedNotesResult) > 0) {

@@ -5,6 +5,7 @@ require_once "../php/lead_pipeline.php";
 ensureLeadPipelineSchema($conn);
 
 $stages = leadPipelineStages();
+$openStages = array_slice($stages, 0, -2);
 $stageFilter = (string)($_GET['stage'] ?? '');
 if (!in_array($stageFilter, $stages, true)) $stageFilter = '';
 $requestedView = (($_GET['view'] ?? '') === 'archive') ? 'archive' : 'active';
@@ -23,11 +24,88 @@ if ($csrfToken === '') {
     $csrfToken = bin2hex(random_bytes(32));
     $_SESSION['leadPipelineCsrf'] = $csrfToken;
 }
-if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '') === 'updateLeadStage') {
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $postedToken = (string)($_POST['csrfToken'] ?? '');
+    if (!hash_equals($csrfToken, $postedToken)) {
+        http_response_code(403);
+        exit('Your session expired. Refresh the page and try again.');
+    }
+    $postAction = (string)($_POST['action'] ?? '');
+    if ($postAction === 'quickAddLead') {
+        $customerID = (int)($_POST['customerID'] ?? 0);
+        $productID = (int)($_POST['productID'] ?? 0);
+        $quantity = trim((string)($_POST['quantity'] ?? ''));
+        $reference = trim((string)($_POST['reference'] ?? ''));
+        $note = trim((string)($_POST['note'] ?? ''));
+        $initialStage = $_POST['leadStage'] ?? $openStages[0];
+        if (!in_array($initialStage, $openStages, true)) {
+            header('Location: leads.php?quickError=' . rawurlencode('Choose an open pipeline stage.'));
+            exit;
+        }
+        $nextFollowUp = (string)($_POST['nextFollowUp'] ?? '');
+        $validDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $nextFollowUp) ? $nextFollowUp : date('Y-m-d', strtotime('+2 days'));
+        $productResult = mysqli_query($conn, "SELECT id,assignToVendor,prodQty,prodOrigin,prodUMO,prodPackaging FROM products WHERE id='" . $productID . "' LIMIT 1");
+        $product = $productResult ? mysqli_fetch_assoc($productResult) : false;
+        $customerResult = mysqli_query($conn, "SELECT id FROM customers WHERE id='" . $customerID . "' AND type='1' LIMIT 1");
+        if (!$product || !$customerResult || mysqli_num_rows($customerResult) === 0 || (int)$product['assignToVendor'] <= 0) {
+            header('Location: leads.php?quickError=' . rawurlencode('Select a valid customer and product. The product must have a vendor assigned.'));
+            exit;
+        }
+        if ($quantity === '') $quantity = (string)$product['prodQty'];
+        $values = array(
+            'orderUUID' => '', 'vendorID' => (int)$product['assignToVendor'], 'customerID' => $customerID,
+            'invoiceNo' => '', 'productID' => $productID, 'unitPrice' => 0, 'orderUOM' => (string)$product['prodUMO'],
+            'quantity' => $quantity, 'totalAmt' => 0, 'orderOrigin' => (string)$product['prodOrigin'],
+            'orderDelievery' => '', 'orderPackaging' => (string)$product['prodPackaging'], 'orderTransport' => '',
+            'dta' => '', 'eta' => '', 'newETA' => '', 'paymentTerms' => '', 'orderImg' => '', 'orderImgNm' => '',
+            'shippingDocImgNm' => '', 'shippingDocImg' => '', 'shippingDocInfo' => '', 'bankInfo' => '',
+            'termCondition' => '', 'settlementSupplier' => '', 'settlementApplicant' => '', 'settlementIDs' => '',
+            'statusID' => 1, 'leadStage' => $initialStage, 'leadArchived' => 0, 'leadNextFollowUp' => $validDate,
+            'documentDate' => date('Y-m-d'), 'expiryDate' => '', 'latestDateShipment' => '', 'billNo' => '',
+            'documentOrderNo' => $reference, 'createdDate' => currDateTimeGmt()
+        );
+        $assignments = array();
+        foreach ($values as $column => $value) {
+            $assignments[] = '`' . $column . "`='" . mysqli_real_escape_string($conn, (string)$value) . "'";
+        }
+        if (!mysqli_query($conn, 'INSERT INTO orders SET ' . implode(',', $assignments))) {
+            header('Location: leads.php?quickError=' . rawurlencode('The lead could not be saved.'));
+            exit;
+        }
+        $orderID = (int)mysqli_insert_id($conn);
+        mysqli_query($conn, "UPDATE orders SET orderUUID=UUID() WHERE id='" . $orderID . "'");
+        if ($note !== '') {
+            mysqli_query($conn, "INSERT INTO order_notes (orderID,statusID,orderTitle,orderNote,trackNote,createdDate) VALUES ('" . $orderID . "','1','Lead created','" . mysqli_real_escape_string($conn, $note) . "','1','" . mysqli_real_escape_string($conn, currDateTimeGmt()) . "')");
+        }
+        header('Location: leads.php?created=1&selected=' . $orderID);
+        exit;
+    }
     $orderID = (int)($_POST['orderID'] ?? 0);
+    if ($postAction === 'leadAction' && $orderID > 0) {
+        $leadAction = (string)($_POST['leadAction'] ?? '');
+        if ($leadAction === 'cancel') {
+            mysqli_query($conn, "UPDATE orders SET leadStage='Deal Lost / Cancelled',leadArchived='1',statusID='4',leadNextFollowUp=NULL WHERE id='" . $orderID . "' AND leadArchived='0' AND leadStage<>'PI Issued / Order Confirmed'");
+            header('Location: leads.php?view=archive&selected=' . $orderID); exit;
+        }
+        if ($leadAction === 'requeue') {
+            mysqli_query($conn, "UPDATE orders SET leadStage='New Inquiry',leadArchived='0',statusID='1',leadNextFollowUp=CURDATE() WHERE id='" . $orderID . "' AND leadArchived='1' AND leadStage='Deal Lost / Cancelled'");
+            header('Location: leads.php?view=active&selected=' . $orderID); exit;
+        }
+        if ($leadAction === 'convert') {
+            mysqli_query($conn, "UPDATE orders SET leadStage='PI Issued / Order Confirmed',leadArchived='0',statusID='3',leadNextFollowUp=NULL,leadConvertedAt=NOW() WHERE id='" . $orderID . "' AND leadArchived='0' AND statusID='1'");
+            header('Location: orders.php?action=edit&id=' . $orderID . '&converted=1'); exit;
+        }
+        if ($leadAction === 'followup') {
+            $followUpNote = trim((string)($_POST['followUpNote'] ?? 'Follow-up completed'));
+            $nextDate = (string)($_POST['nextFollowUp'] ?? '');
+            $nextDateSql = preg_match('/^\d{4}-\d{2}-\d{2}$/', $nextDate) ? "'" . mysqli_real_escape_string($conn, $nextDate) . "'" : 'NULL';
+            mysqli_query($conn, "UPDATE orders SET leadLastFollowUp=NOW(),leadNextFollowUp=" . $nextDateSql . " WHERE id='" . $orderID . "' AND leadArchived='0' AND statusID='1'");
+            if (mysqli_affected_rows($conn) > 0) mysqli_query($conn, "INSERT INTO order_notes (orderID,statusID,orderTitle,orderNote,trackNote,createdDate) VALUES ('" . $orderID . "','1','Follow-up','" . mysqli_real_escape_string($conn, $followUpNote) . "','1','" . mysqli_real_escape_string($conn, currDateTimeGmt()) . "')");
+            header('Location: leads.php?followedUp=1&selected=' . $orderID); exit;
+        }
+    }
     $newStage = (string)($_POST['leadStage'] ?? '');
-    if ($orderID > 0 && hash_equals($csrfToken, $postedToken) && in_array($newStage, $stages, true)) {
+    if ($postAction === 'updateLeadStage' && $orderID > 0 && in_array($newStage, $stages, true)) {
         $safeStage = mysqli_real_escape_string($conn, $newStage);
         $orderStatus = $newStage === 'Deal Lost / Cancelled' ? 4 : ($newStage === 'PI Issued / Order Confirmed' ? 3 : 1);
         $archivedFlag = $newStage === 'Deal Lost / Cancelled' ? 1 : 0;
@@ -68,7 +146,7 @@ $activeCondition = "(o.statusID='1' OR o.leadStage IN (" . $activeStages . ")) A
 $listCondition = $view === 'archive' ? $archiveCondition : $activeCondition;
 if ($stageFilter !== '') $listCondition .= " AND o.leadStage='" . mysqli_real_escape_string($conn, $stageFilter) . "'";
 $summaryResult = mysqli_query($conn, "SELECT COUNT(*) AS total,
-    COALESCE(SUM(CASE WHEN statusID='1' AND leadStage IN ('New Inquiry','Sourcing / Supplier Contact','Quote Received & Submitted','Negotiation / Revision') AND createdDate <= DATE_SUB(NOW(), INTERVAL 7 DAY) THEN 1 ELSE 0 END), 0) AS follow_up_due
+    COALESCE(SUM(CASE WHEN statusID='1' AND leadNextFollowUp IS NOT NULL AND leadNextFollowUp <= CURDATE() THEN 1 ELSE 0 END), 0) AS follow_up_due
     FROM orders WHERE " . ($view === 'archive' ? "leadArchived='1' AND leadStage='Deal Lost / Cancelled'" : "(statusID='1' OR leadStage IN (" . $activeStages . ")) AND leadArchived='0' AND leadStage<>'Deal Lost / Cancelled'") . ($stageFilter !== '' ? " AND leadStage='" . mysqli_real_escape_string($conn, $stageFilter) . "'" : ''));
 $summary = $summaryResult ? mysqli_fetch_assoc($summaryResult) : array('total' => 0, 'follow_up_due' => 0);
 $totalLeads = (int)$summary['total'];
@@ -83,7 +161,7 @@ $totalResult = mysqli_query($conn, "SELECT COUNT(*) AS total FROM orders AS o
     WHERE " . $listCondition . $searchSql);
 $totalRow = $totalResult ? mysqli_fetch_assoc($totalResult) : array('total' => 0);
 $matchingLeads = (int)$totalRow['total'];
-$leadsResult = mysqli_query($conn, "SELECT o.id,o.invoiceNo,o.documentOrderNo,o.createdDate,o.leadStage,
+$leadsResult = mysqli_query($conn, "SELECT o.id,o.invoiceNo,o.documentOrderNo,o.createdDate,o.leadStage,o.leadNextFollowUp,o.leadLastFollowUp,
     v.companyName AS vendorCompany,v.applicantName AS vendorContact,
     c.companyName AS customerCompany,c.applicantName AS customerContact,
     p.prodName
@@ -103,7 +181,7 @@ if ($selectedLeadID <= 0 && !empty($leadRows)) {
     $selectedLeadID = (int)$leadRows[0]['id'];
 }
 $selectedLeadResult = $selectedLeadID > 0
-    ? mysqli_query($conn, "SELECT o.id,o.invoiceNo,o.documentOrderNo,o.createdDate,o.leadStage,
+    ? mysqli_query($conn, "SELECT o.id,o.invoiceNo,o.documentOrderNo,o.createdDate,o.leadStage,o.leadNextFollowUp,o.leadLastFollowUp,
         v.companyName AS vendorCompany,v.applicantName AS vendorContact,
         c.companyName AS customerCompany,c.applicantName AS customerContact,
         p.prodName
@@ -124,6 +202,12 @@ if ($selectedLead) {
         $selectedNotes[] = $noteRow;
     }
 }
+$quickCustomers = array();
+$quickCustomersResult = mysqli_query($conn, "SELECT id,companyName,applicantName FROM customers WHERE type='1' ORDER BY companyName,applicantName");
+while ($quickCustomersResult && ($quickCustomer = mysqli_fetch_assoc($quickCustomersResult))) $quickCustomers[] = $quickCustomer;
+$quickProducts = array();
+$quickProductsResult = mysqli_query($conn, "SELECT p.id,p.prodName,p.prodQty,p.assignToVendor,c.companyName AS vendorName FROM products p LEFT JOIN customers c ON c.id=p.assignToVendor WHERE p.assignToVendor>0 ORDER BY p.prodName");
+while ($quickProductsResult && ($quickProduct = mysqli_fetch_assoc($quickProductsResult))) $quickProducts[] = $quickProduct;
 
 include "include/header.php";
 ?>
@@ -139,42 +223,91 @@ include "include/header.php";
     </div>
 </header>
 
-<section class="panel">
-    <header class="panel-heading">
-        <div class="panel-actions"><a href="leads.php?view=active" class="btn btn-default btn-sm">Active leads</a> <a href="leads.php?view=archive" class="btn btn-default btn-sm">Archive</a> <a href="<?=$siteUrl?>orders.php?action=add"><b>+ Add Lead</b></a></div>
-        <h2 class="panel-title"><?=$view === 'archive' ? 'Archived leads' : 'Your sales leads'?></h2>
+<style>
+    .lead-workspace { color:#334155; }
+    .lead-heading, .lead-tabs { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+    .lead-heading { justify-content:space-between; margin-bottom:16px; }
+    .lead-heading h2 { margin:0; color:#1e293b; font-size:22px; font-weight:600; }
+    .lead-card { margin-bottom:16px; border:1px solid #dfe5ed; border-radius:12px; background:#fff; box-shadow:0 2px 6px rgba(15,23,42,.035); }
+    .lead-card-pad, .lead-card summary { padding:16px; }
+    .lead-card summary { cursor:pointer; color:#2563eb; font-weight:600; }
+    .lead-workspace .btn, .lead-workspace .form-control { border-radius:7px; }
+    .lead-workspace .btn-primary { background:#2563eb; border-color:#2563eb; }
+    .lead-workspace .btn-primary:hover { background:#1d4ed8; }
+    .lead-filters { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+    .lead-filters .lead-search { flex:1 1 240px; }
+    .lead-record { display:block; padding:14px 16px; color:#334155; overflow-wrap:anywhere; }
+    .lead-record:hover, .lead-record:focus, .lead-record[aria-current] { background:#eff6ff; border-color:#93b9f4; color:#1e293b; text-decoration:none; }
+    .lead-record-title { display:block; margin:4px 0; font-size:15px; font-weight:600; }
+    .lead-record-meta { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; margin-top:8px; }
+    .lead-notes-panel > .panel-heading { border-radius:12px 12px 0 0; background:#f8fafc; }
+    .lead-note-item { border-bottom:1px solid #edf1f5; padding:12px 0; }
+    .lead-note-item:last-child { border-bottom:0; }
+    @media(max-width:767px) { .lead-filters .form-group { width:100%; margin:0; } }
+</style>
+<section class="lead-workspace">
+    <header class="lead-heading">
+        <h2><?=$view === 'archive' ? 'Archived leads' : 'Sales leads'?></h2>
+        <nav class="lead-tabs" aria-label="Lead views">
+            <a href="leads.php?view=active" class="btn btn-<?=$view === 'active' ? 'primary' : 'default'?> btn-sm" <?=$view === 'active' ? 'aria-current="page"' : ''?>>Active leads</a>
+            <a href="leads.php?view=archive" class="btn btn-<?=$view === 'archive' ? 'primary' : 'default'?> btn-sm" <?=$view === 'archive' ? 'aria-current="page"' : ''?>>Archive</a>
+        </nav>
     </header>
-    <div class="panel-body">
-        <div class="alert alert-info" style="margin-bottom:20px;">
-            <strong>Track each inquiry through the sales pipeline.</strong>
-            Update the pipeline stage as supplier sourcing, quotes, and negotiations progress. Lost deals are kept in the archive; PI issued or order confirmed leads move to the completed order status.
-        </div>
-
-        <div class="row" style="margin-bottom:20px;">
+    <div>
+        <?php if (isset($_GET['created'])): ?><div class="alert alert-success">Lead added. It is ready for follow-up.</div><?php endif; ?>
+        <?php if (isset($_GET['followedUp'])): ?><div class="alert alert-success">Follow-up saved and the next follow-up date was updated.</div><?php endif; ?>
+        <?php if (!empty($_GET['quickError'])): ?><div class="alert alert-danger"><?=$escape($_GET['quickError'])?></div><?php endif; ?>
+        <details class="lead-card" <?=isset($_GET['quickError']) ? 'open' : ''?>>
+            <summary>Quick add lead</summary>
+            <form method="post" class="lead-card-pad">
+                <input type="hidden" name="action" value="quickAddLead">
+                <input type="hidden" name="csrfToken" value="<?=$escape($csrfToken)?>">
+                <div class="row">
+                    <div class="col-md-4 form-group"><label for="quickCustomer">Customer *</label><select class="form-control" id="quickCustomer" name="customerID" required><option value="">Choose customer</option><?php foreach ($quickCustomers as $customer): $customerName = trim((string)$customer['companyName']) ?: $customer['applicantName']; ?><option value="<?=(int)$customer['id']?>"><?=$escape($customerName)?></option><?php endforeach; ?></select></div>
+                    <div class="col-md-4 form-group"><label for="quickProduct">Product *</label><select class="form-control" id="quickProduct" name="productID" required><option value="">Choose product</option><?php foreach ($quickProducts as $product): ?><option value="<?=(int)$product['id']?>" data-quantity="<?=$escape($product['prodQty'])?>"><?=$escape($product['prodName'])?> — <?=$escape($product['vendorName'])?></option><?php endforeach; ?></select></div>
+                    <div class="col-md-2 form-group"><label for="quickQuantity">Quantity</label><input class="form-control" id="quickQuantity" name="quantity" placeholder="Optional"></div>
+                    <div class="col-md-2 form-group"><label for="quickFollowUp">Follow up</label><input class="form-control" type="date" id="quickFollowUp" name="nextFollowUp" value="<?=date('Y-m-d', strtotime('+2 days'))?>"></div>
+                </div>
+                <div class="row">
+                    <div class="col-md-3 form-group">
+                        <label for="quickStage">Pipeline stage</label>
+                        <select class="form-control" id="quickStage" name="leadStage">
+                            <?php foreach ($openStages as $stage): ?>
+                                <option value="<?=$escape($stage)?>"><?=$escape($stage)?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="col-md-3 form-group"><label for="quickReference">Customer reference</label><input class="form-control" id="quickReference" name="reference" placeholder="PO, inquiry or reference"></div>
+                    <div class="col-md-4 form-group"><label for="quickNote">Note</label><input class="form-control" id="quickNote" name="note" placeholder="What does the customer need?"></div>
+                    <div class="col-md-2 form-group"><label>&nbsp;</label><button class="btn btn-primary btn-block" type="submit"><i class="fa fa-bolt"></i> Add lead</button></div>
+                </div>
+            </form>
+        </details>
+        <div class="row">
             <div class="col-sm-6 col-md-3">
-                <div class="panel" style="border:1px solid #ddd;padding:14px;margin-bottom:10px;">
+                <div class="lead-card lead-card-pad">
                     <div class="text-muted"><?=$view === 'archive' ? 'Archived leads' : 'Open leads'?></div>
                     <div style="font-size:26px;font-weight:bold;"><?=$totalLeads?></div>
                     <small><?=$view === 'archive' ? 'Lost or cancelled deals' : 'In progress or PI issued'?></small>
                 </div>
             </div>
             <div class="col-sm-6 col-md-3">
-                <div class="panel" style="border:1px solid #f0ad4e;padding:14px;margin-bottom:10px;">
+                <div class="lead-card lead-card-pad">
                     <div class="text-muted">Follow-up due</div>
                     <div style="font-size:26px;font-weight:bold;color:#b57900;"><?=$followUpDue?></div>
-                    <small>Open leads created 7 or more days ago</small>
+                    <small>Next follow-up is today or overdue</small>
                 </div>
             </div>
         </div>
 
-        <form class="form-inline" method="get" style="margin-bottom:18px;">
+        <form class="form-inline lead-filters lead-card lead-card-pad" method="get">
             <input type="hidden" name="view" value="<?=$escape($view)?>">
             <?php if ($showPiIssued && $stageFilter !== 'PI Issued / Order Confirmed'): ?><input type="hidden" name="show_pi" value="1"><?php endif; ?>
-            <div class="form-group" style="width:min(100%, 560px);">
+            <div class="form-group lead-search">
                 <label class="sr-only" for="leadSearch">Search leads</label>
                 <input type="search" class="form-control" style="width:100%;" name="q" id="leadSearch" value="<?=$escape($search)?>" placeholder="Search product, vendor, customer, or reference">
             </div>
-            <div class="form-group" style="margin-left:8px;">
+            <div class="form-group">
                 <label class="sr-only" for="leadStageFilter">Filter by pipeline stage</label>
                 <select class="form-control" id="leadStageFilter" name="stage">
                     <option value="">All statuses</option>
@@ -193,53 +326,31 @@ include "include/header.php";
         </form>
 
         <?php if ($matchingLeads > 0 && !empty($leadRows)): ?>
-        <style>
-            .lead-select-row { cursor:pointer; }
-            .lead-select-row:hover td { background:#f5f9fc !important; }
-            .lead-select-row.selected td { background:#eaf4fb !important; }
-            .lead-notes-panel { min-height:300px; }
-            .lead-note-item { border-bottom:1px solid #eee; padding:12px 0; }
-            .lead-note-item:last-child { border-bottom:0; }
-        </style>
         <div class="row">
         <div class="col-lg-8">
-        <div class="table-responsive">
-            <table class="table table-bordered table-striped table-condensed mb-none">
-                <thead>
-                    <tr>
-                        <th>Lead / Product</th>
-                        <th>Customer</th>
-                        <th>Added</th>
-                    </tr>
-                </thead>
-                <tbody>
+        <div aria-label="Lead queue">
                 <?php foreach ($leadRows as $lead):
                     $createdTimestamp = strtotime((string)$lead['createdDate']);
-                    $ageDays = $createdTimestamp ? max(0, (int)floor((time() - $createdTimestamp) / 86400)) : 0;
                     $customerLabel = trim((string)$lead['customerCompany']) !== '' ? $lead['customerCompany'] : $lead['customerContact'];
                     $reference = trim((string)$lead['documentOrderNo']) !== '' ? $lead['documentOrderNo'] : $lead['invoiceNo'];
                     $leadLink = 'leads.php?view=' . rawurlencode($view) . ($showPiIssued ? '&show_pi=1' : '') . ($stageFilter !== '' ? '&stage=' . rawurlencode($stageFilter) : '') . '&q=' . rawurlencode($search) . '&start=' . $start . '&selected=' . (int)$lead['id'];
                 ?>
-                    <tr class="lead-select-row <?=((int)$lead['id'] === $selectedLeadID) ? 'selected' : ''?>" data-href="<?=$escape($leadLink)?>" tabindex="0" role="button" aria-label="Show notes for lead #<?=$escape($lead['id'])?>">
-                        <td>
-                            <strong>#<?=$escape($lead['id'])?></strong>
-                            <?php if (trim((string)$reference) !== ''): ?><br><small class="text-muted">Ref: <?=$escape($reference)?></small><?php endif; ?>
-                            <br><?=$escape($lead['prodName'])?>
-                            <br><span class="label <?=($lead['leadStage'] === 'Deal Lost / Cancelled' ? 'label-danger' : ($lead['leadStage'] === 'PI Issued / Order Confirmed' ? 'label-success' : 'label-info'))?>"><?=$escape($lead['leadStage'])?></span>
-                        </td>
-                        <td><?=$escape($customerLabel)?></td>
-                        <td><?=($createdTimestamp ? $escape(viewDtTm($lead['createdDate'])) : 'Date unavailable')?>
-                            <br><small class="text-muted"><?=$ageDays?> day<?=$ageDays === 1 ? '' : 's'?> ago</small>
-                            <?php if ($ageDays >= 7): ?><br><span class="label label-warning">Follow-up due</span><?php endif; ?>
-                        </td>
-                    </tr>
+                    <a class="lead-card lead-record" href="<?=$escape($leadLink)?>#lead-details" <?=((int)$lead['id'] === $selectedLeadID) ? 'aria-current="true"' : ''?>>
+                        <small class="text-muted">Lead #<?=$escape($lead['id'])?><?php if (trim((string)$reference) !== ''): ?> · <?=$escape($reference)?><?php endif; ?></small>
+                        <span class="lead-record-title"><?=$escape($lead['prodName'])?></span>
+                        <span><?=$escape($customerLabel)?></span>
+                        <span class="lead-record-meta">
+                            <span class="label <?=($lead['leadStage'] === 'Deal Lost / Cancelled' ? 'label-danger' : ($lead['leadStage'] === 'PI Issued / Order Confirmed' ? 'label-success' : 'label-info'))?>"><?=$escape($lead['leadStage'])?></span>
+                            <small class="text-muted"><?=($createdTimestamp ? 'Added ' . $escape(viewDtTm($lead['createdDate'])) : 'Date unavailable')?></small>
+                            <?php if (!empty($lead['leadNextFollowUp'])): ?><small>Next: <?=$escape(date('d M Y', strtotime($lead['leadNextFollowUp'])))?></small><?php endif; ?>
+                            <?php if (!empty($lead['leadNextFollowUp']) && $lead['leadNextFollowUp'] <= date('Y-m-d')): ?><span class="label label-warning">Follow-up due</span><?php endif; ?>
+                        </span>
+                    </a>
                 <?php endforeach; ?>
-                </tbody>
-            </table>
         </div>
         </div>
         <div class="col-lg-4">
-            <section class="panel lead-notes-panel">
+            <section class="lead-card lead-notes-panel" id="lead-details">
                 <?php if ($selectedLead): ?>
                 <?php
                     $selectedVendor = trim((string)$selectedLead['vendorCompany']) !== '' ? $selectedLead['vendorCompany'] : $selectedLead['vendorContact'];
@@ -268,7 +379,20 @@ include "include/header.php";
                             <button class="btn btn-primary btn-sm" type="submit">Save</button>
                         </div>
                     </form>
-                    <a class="btn btn-primary btn-sm" href="orderNotes.php?action=add&amp;oID=<?=$selectedLeadID?>">+ Add follow-up note</a>
+                    <?php if ($view !== 'archive'): ?><form method="post" style="padding:12px;background:#f6f8fa;border:1px solid #e3e7ea;border-radius:4px;margin-bottom:12px;">
+                        <input type="hidden" name="action" value="leadAction"><input type="hidden" name="leadAction" value="followup"><input type="hidden" name="orderID" value="<?=$selectedLeadID?>"><input type="hidden" name="csrfToken" value="<?=$escape($csrfToken)?>">
+                        <label for="followUpNote">Follow-up note</label><input class="form-control input-sm" id="followUpNote" name="followUpNote" placeholder="Called customer, quote sent…" required style="margin-bottom:8px;">
+                        <label for="nextFollowUp">Next follow-up</label><div style="display:flex;gap:8px;"><input class="form-control input-sm" type="date" id="nextFollowUp" name="nextFollowUp" value="<?=date('Y-m-d', strtotime('+2 days'))?>"><button class="btn btn-primary btn-sm" type="submit"><i class="fa fa-check"></i> Follow up</button></div>
+                    </form><?php endif; ?>
+                    <div style="display:flex;flex-wrap:wrap;gap:7px;">
+                        <?php if ($view === 'archive'): ?>
+                        <form method="post"><input type="hidden" name="action" value="leadAction"><input type="hidden" name="leadAction" value="requeue"><input type="hidden" name="orderID" value="<?=$selectedLeadID?>"><input type="hidden" name="csrfToken" value="<?=$escape($csrfToken)?>"><button class="btn btn-warning btn-sm" type="submit"><i class="fa fa-refresh"></i> Requeue lead</button></form>
+                        <?php else: ?>
+                        <form method="post"><input type="hidden" name="action" value="leadAction"><input type="hidden" name="leadAction" value="convert"><input type="hidden" name="orderID" value="<?=$selectedLeadID?>"><input type="hidden" name="csrfToken" value="<?=$escape($csrfToken)?>"><button class="btn btn-success btn-sm" type="submit"><i class="fa fa-shopping-cart"></i> Convert to order</button></form>
+                        <form method="post" onsubmit="return confirm('Cancel and archive this lead?');"><input type="hidden" name="action" value="leadAction"><input type="hidden" name="leadAction" value="cancel"><input type="hidden" name="orderID" value="<?=$selectedLeadID?>"><input type="hidden" name="csrfToken" value="<?=$escape($csrfToken)?>"><button class="btn btn-danger btn-sm" type="submit"><i class="fa fa-times"></i> Cancel lead</button></form>
+                        <?php endif; ?>
+                        <a class="btn btn-default btn-sm" href="orderNotes.php?action=add&amp;oID=<?=$selectedLeadID?>">Detailed note</a>
+                    </div>
                     <hr>
                     <?php if ($selectedNotes): ?>
                         <?php foreach ($selectedNotes as $note):
@@ -310,22 +434,11 @@ include "include/header.php";
 </div>
 </section>
 <script>
-document.querySelectorAll('.lead-select-row').forEach(function (row) {
-    function openLeadNotes() {
-        window.location.href = row.getAttribute('data-href');
-    }
-    row.addEventListener('click', function (event) {
-        if (event.target.closest('a, button, input, select, textarea')) {
-            return;
-        }
-        openLeadNotes();
-    });
-    row.addEventListener('keydown', function (event) {
-        if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            openLeadNotes();
-        }
-    });
+var quickProduct = document.getElementById('quickProduct');
+if (quickProduct) quickProduct.addEventListener('change', function () {
+    var option = this.options[this.selectedIndex];
+    var quantity = document.getElementById('quickQuantity');
+    if (quantity && !quantity.value) quantity.value = option.getAttribute('data-quantity') || '';
 });
 </script>
 <?php include "include/footer.php"; ?>

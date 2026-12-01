@@ -18,6 +18,18 @@ function ensureLeadPipelineSchema($conn)
     if ($archiveColumn && mysqli_num_rows($archiveColumn) === 0) {
         mysqli_query($conn, "ALTER TABLE orders ADD COLUMN leadArchived TINYINT(1) NOT NULL DEFAULT 0 AFTER leadStage");
     }
+    $nextFollowUpColumn = mysqli_query($conn, "SHOW COLUMNS FROM orders LIKE 'leadNextFollowUp'");
+    if ($nextFollowUpColumn && mysqli_num_rows($nextFollowUpColumn) === 0) {
+        mysqli_query($conn, "ALTER TABLE orders ADD COLUMN leadNextFollowUp DATE NULL DEFAULT NULL AFTER leadArchived");
+    }
+    $lastFollowUpColumn = mysqli_query($conn, "SHOW COLUMNS FROM orders LIKE 'leadLastFollowUp'");
+    if ($lastFollowUpColumn && mysqli_num_rows($lastFollowUpColumn) === 0) {
+        mysqli_query($conn, "ALTER TABLE orders ADD COLUMN leadLastFollowUp DATETIME NULL DEFAULT NULL AFTER leadNextFollowUp");
+    }
+    $convertedColumn = mysqli_query($conn, "SHOW COLUMNS FROM orders LIKE 'leadConvertedAt'");
+    if ($convertedColumn && mysqli_num_rows($convertedColumn) === 0) {
+        mysqli_query($conn, "ALTER TABLE orders ADD COLUMN leadConvertedAt DATETIME NULL DEFAULT NULL AFTER leadLastFollowUp");
+    }
 }
 
 function leadPipelineStages()

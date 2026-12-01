@@ -303,31 +303,41 @@ echo '<li class="dashboard-order-item"><div class="dashboard-order-info"><span c
 
 <div class="col-md-12 noPadding dashboard-record-column">
 <?php
-$leadCountResult = mysqli_query($conn, "SELECT COUNT(*) AS total FROM orders WHERE statusID='1'");
+$dashboardLeadSource = "FROM orders o JOIN products p ON p.id=o.productID
+    LEFT JOIN customers c ON c.id=o.customerID
+    WHERE o.leadArchived=0 AND o.leadStage NOT IN ('Deal Lost / Cancelled','PI Issued / Order Confirmed')
+    AND (o.statusID=1 OR o.leadStage IN ('Sourcing / Supplier Contact','Quote Received & Submitted','Negotiation / Revision'))";
+$leadCountResult = mysqli_query($conn, "SELECT COUNT(*) AS total " . $dashboardLeadSource);
 $leadCountRow = $leadCountResult ? mysqli_fetch_assoc($leadCountResult) : array('total' => 0);
+$latestLeads = mysqli_query($conn, "SELECT o.id,o.leadStage,o.createdDate,o.leadNextFollowUp,
+    p.prodName,c.companyName,c.applicantName " . $dashboardLeadSource . " ORDER BY o.id DESC LIMIT 5");
+$leadEscape = static function ($value) {
+    return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
+};
 ?>
 <details class="dashboard-order-status" style="--status-color:#e9d5ff" open>
-<summary><span class="dashboard-status-dot" aria-hidden="true"></span><span class="dashboard-status-name">Order by Leads</span><span class="dashboard-status-count"><?=(int)$leadCountRow['total'];?></span></summary>
-<div class="status-orders-link"><span>Latest <?=min(5,(int)$leadCountRow['total']);?> of <?=(int)$leadCountRow['total'];?></span><a href="<?=$siteUrl;?>leads.php">View all <span aria-hidden="true">→</span></a></div>
+<summary><span class="dashboard-status-dot" aria-hidden="true"></span><span class="dashboard-status-name">Latest leads</span><span class="dashboard-status-count"><?=(int)$leadCountRow['total'];?></span></summary>
+<div class="status-orders-link"><span>Latest <?=min(5,(int)$leadCountRow['total']);?> of <?=(int)$leadCountRow['total'];?> active leads</span><a href="leads.php?view=active">View all leads <span aria-hidden="true">→</span></a></div>
 <ul class="dashboard-order-list">
-<?php
-$sqlSrch = '';
-$sqlOrdr = mysqli_query($conn,"SELECT o.dta,o.eta,o.newETA,o.id,o.invoiceNo,o.vendorID,o.customerID,p.prodName,o.createdDate,o.modifiedDate,o.statusID FROM orders as o,products as p WHERE p.id=o.productID AND o.statusID='1' ".$sqlSrch." ORDER BY COALESCE(o.modifiedDate,o.createdDate) DESC,o.id DESC LIMIT 5");
-$numRowsOrdr = $sqlOrdr ? mysqli_num_rows($sqlOrdr) : 0;
-if($numRowsOrdr>0){
-$sno=0;
-while($rows = mysqli_fetch_assoc($sqlOrdr)){
-$sno++;
-echo '<li class="dashboard-order-item"><div class="dashboard-order-info"><div class="dashboard-order-title"><a href="orders.php?action=view&amp;id='.(int)$rows['id'].'">'.htmlspecialchars((string)$rows['invoiceNo'],ENT_QUOTES,'UTF-8').'</a></div>';
-echo '<div class="dashboard-order-product"><span>'.htmlspecialchars((string)$rows['prodName'],ENT_QUOTES,'UTF-8').'</span></div>';
-echo '<div class="dashboard-order-parties"><span><b>Vendor</b> '.htmlspecialchars((string)customerName($rows['vendorID']),ENT_QUOTES,'UTF-8').'</span><span><b>Customer</b> '.htmlspecialchars((string)customerName($rows['customerID']),ENT_QUOTES,'UTF-8').'</span></div>';
-echo '<div class="dashboard-order-date">Updated '.htmlspecialchars((string)viewDtTm(!empty($rows['modifiedDate']) ? $rows['modifiedDate'] : $rows['createdDate']),ENT_QUOTES,'UTF-8').'</div></div>';
-echo '<a class="dashboard-order-button dashboard-order-view" href="orders.php?action=view&amp;id='.(int)$rows['id'].'">View <span aria-hidden="true">→</span></a></li>';
-}
-}else{
-echo '<li class="dashboard-order-item"><div class="dashboard-order-info"><span class="text-muted">No lead orders found.</span></div></li>';
-}
-?>
+<?php if ($latestLeads && mysqli_num_rows($latestLeads)): ?>
+    <?php while ($lead = mysqli_fetch_assoc($latestLeads)): ?>
+    <li class="dashboard-order-item">
+        <div class="dashboard-order-info">
+            <div class="dashboard-order-title"><?=$leadEscape($lead['prodName'])?></div>
+            <div class="dashboard-order-parties"><?=$leadEscape(trim((string)$lead['companyName']) ?: $lead['applicantName'])?></div>
+            <div class="dashboard-order-date">
+                <span class="label label-info"><?=$leadEscape($lead['leadStage'])?></span>
+                <?php if ($lead['leadNextFollowUp']): ?>
+                    <span class="label label-<?=$lead['leadNextFollowUp'] <= date('Y-m-d') ? 'warning' : 'default'?>">Follow-up <?= $leadEscape(date('d M Y', strtotime($lead['leadNextFollowUp']))) ?></span>
+                <?php endif; ?>
+            </div>
+        </div>
+        <a class="dashboard-order-button dashboard-order-view" href="leads.php?view=active&amp;selected=<?=(int)$lead['id']?>#lead-details" aria-label="View lead #<?=(int)$lead['id']?>">View lead <span aria-hidden="true">→</span></a>
+    </li>
+    <?php endwhile; ?>
+<?php else: ?>
+    <li class="dashboard-order-item"><span class="text-muted">No active leads yet.</span></li>
+<?php endif; ?>
  </ul></details>
 </div>
 

@@ -32,7 +32,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
     $postAction = (string)($_POST['action'] ?? '');
     if ($postAction === 'quickAddLead') {
-        $customerID = (int)($_POST['customerID'] ?? 0);
+        $customerIDs = array_values(array_unique(array_map(static function ($id) {
+            return is_string($id) && ctype_digit($id) ? (int)$id : 0;
+        }, (array)($_POST['customerID'] ?? array()))));
         $productID = (int)($_POST['productID'] ?? 0);
         $quantity = trim((string)($_POST['quantity'] ?? ''));
         $reference = trim((string)($_POST['reference'] ?? ''));
@@ -46,14 +48,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $validDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $nextFollowUp) ? $nextFollowUp : date('Y-m-d', strtotime('+2 days'));
         $productResult = mysqli_query($conn, "SELECT id,assignToVendor,prodQty,prodOrigin,prodUMO,prodPackaging FROM products WHERE id='" . $productID . "' LIMIT 1");
         $product = $productResult ? mysqli_fetch_assoc($productResult) : false;
-        $customerResult = mysqli_query($conn, "SELECT id FROM customers WHERE id='" . $customerID . "' AND type='1' LIMIT 1");
-        if (!$product || !$customerResult || mysqli_num_rows($customerResult) === 0 || (int)$product['assignToVendor'] <= 0) {
-            header('Location: leads.php?quickError=' . rawurlencode('Select a valid customer and product. The product must have a vendor assigned.'));
+        $customerResult = $customerIDs ? mysqli_query($conn, "SELECT id FROM customers WHERE type=1 AND id IN (" . implode(',', $customerIDs) . ")") : false;
+        if (!$product || !$customerResult || mysqli_num_rows($customerResult) !== count($customerIDs) || (int)$product['assignToVendor'] <= 0) {
+            header('Location: leads.php?quickError=' . rawurlencode('Select at least one valid customer and a product with a vendor assigned.'));
             exit;
         }
         if ($quantity === '') $quantity = (string)$product['prodQty'];
         $values = array(
-            'orderUUID' => '', 'vendorID' => (int)$product['assignToVendor'], 'customerID' => $customerID,
+            'vendorID' => (int)$product['assignToVendor'],
             'invoiceNo' => '', 'productID' => $productID, 'unitPrice' => 0, 'orderUOM' => (string)$product['prodUMO'],
             'quantity' => $quantity, 'totalAmt' => 0, 'orderOrigin' => (string)$product['prodOrigin'],
             'orderDelievery' => '', 'orderPackaging' => (string)$product['prodPackaging'], 'orderTransport' => '',
@@ -68,16 +70,26 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         foreach ($values as $column => $value) {
             $assignments[] = '`' . $column . "`='" . mysqli_real_escape_string($conn, (string)$value) . "'";
         }
-        if (!mysqli_query($conn, 'INSERT INTO orders SET ' . implode(',', $assignments))) {
-            header('Location: leads.php?quickError=' . rawurlencode('The lead could not be saved.'));
+        $insertLead = 'INSERT INTO orders SET orderUUID=UUID(),' . implode(',', $assignments);
+        try {
+            if (!mysqli_begin_transaction($conn)) throw new RuntimeException('Could not begin lead transaction.');
+            foreach ($customerIDs as $customerID) {
+                if (!mysqli_query($conn, $insertLead . ',customerID=' . $customerID)) {
+                    throw new RuntimeException('Could not insert lead.');
+                }
+                $orderID = (int)mysqli_insert_id($conn);
+                if ($note !== '' && !mysqli_query($conn, "INSERT INTO order_notes (orderID,statusID,orderTitle,orderNote,trackNote,createdDate) VALUES ('" . $orderID . "','1','Lead created','" . mysqli_real_escape_string($conn, $note) . "','1','" . $values['createdDate'] . "')")) {
+                    throw new RuntimeException('Could not insert lead note.');
+                }
+            }
+            if (!mysqli_commit($conn)) throw new RuntimeException('Could not commit leads.');
+        } catch (RuntimeException $error) {
+            mysqli_rollback($conn);
+            error_log('Quick lead creation failed: ' . $error->getMessage());
+            header('Location: leads.php?quickError=' . rawurlencode('The leads could not be saved. Please try again.'));
             exit;
         }
-        $orderID = (int)mysqli_insert_id($conn);
-        mysqli_query($conn, "UPDATE orders SET orderUUID=UUID() WHERE id='" . $orderID . "'");
-        if ($note !== '') {
-            mysqli_query($conn, "INSERT INTO order_notes (orderID,statusID,orderTitle,orderNote,trackNote,createdDate) VALUES ('" . $orderID . "','1','Lead created','" . mysqli_real_escape_string($conn, $note) . "','1','" . mysqli_real_escape_string($conn, currDateTimeGmt()) . "')");
-        }
-        header('Location: leads.php?created=1&selected=' . $orderID);
+        header('Location: leads.php?view=active&created=' . count($customerIDs) . '&selected=' . $orderID);
         exit;
     }
     $orderID = (int)($_POST['orderID'] ?? 0);
@@ -231,6 +243,9 @@ include "include/header.php";
     .lead-card { margin-bottom:16px; border:1px solid #dfe5ed; border-radius:12px; background:#fff; box-shadow:0 2px 6px rgba(15,23,42,.035); }
     .lead-card-pad, .lead-card summary { padding:16px; }
     .lead-card summary { cursor:pointer; color:#2563eb; font-weight:600; }
+    .lead-card .lead-customer-picker summary { padding:6px 12px; height:auto; min-height:34px; }
+    .lead-customer-options { max-height:220px; overflow:auto; padding:6px 10px; border:1px solid #dfe5ed; border-radius:7px; }
+    .lead-customer-options label { display:block; padding:4px 0; font-weight:400; }
     .lead-workspace .btn, .lead-workspace .form-control { border-radius:7px; }
     .lead-workspace .btn-primary { background:#2563eb; border-color:#2563eb; }
     .lead-workspace .btn-primary:hover { background:#1d4ed8; }
@@ -254,7 +269,9 @@ include "include/header.php";
         </nav>
     </header>
     <div>
-        <?php if (isset($_GET['created'])): ?><div class="alert alert-success">Lead added. It is ready for follow-up.</div><?php endif; ?>
+        <?php if (($createdCount = (int)($_GET['created'] ?? 0)) > 0): ?>
+            <div class="alert alert-success"><?=$createdCount === 1 ? 'Lead added.' : $createdCount . ' individual leads added.'?></div>
+        <?php endif; ?>
         <?php if (isset($_GET['followedUp'])): ?><div class="alert alert-success">Follow-up saved and the next follow-up date was updated.</div><?php endif; ?>
         <?php if (!empty($_GET['quickError'])): ?><div class="alert alert-danger"><?=$escape($_GET['quickError'])?></div><?php endif; ?>
         <details class="lead-card" <?=isset($_GET['quickError']) ? 'open' : ''?>>
@@ -263,7 +280,19 @@ include "include/header.php";
                 <input type="hidden" name="action" value="quickAddLead">
                 <input type="hidden" name="csrfToken" value="<?=$escape($csrfToken)?>">
                 <div class="row">
-                    <div class="col-md-4 form-group"><label for="quickCustomer">Customer *</label><select class="form-control" id="quickCustomer" name="customerID" required><option value="">Choose customer</option><?php foreach ($quickCustomers as $customer): $customerName = trim((string)$customer['companyName']) ?: $customer['applicantName']; ?><option value="<?=(int)$customer['id']?>"><?=$escape($customerName)?></option><?php endforeach; ?></select></div>
+                    <div class="col-md-4 form-group">
+                        <label for="quickCustomerSearch">Customers *</label>
+                        <details class="lead-customer-picker" id="quickCustomers">
+                            <summary class="form-control" id="quickCustomerSummary">Choose customers</summary>
+                            <div class="lead-customer-options">
+                                <input class="form-control" type="search" id="quickCustomerSearch" placeholder="Search customers">
+                                <?php foreach ($quickCustomers as $customer): ?>
+                                    <label><input type="checkbox" name="customerID[]" value="<?=(int)$customer['id']?>"> <?=$escape(trim((string)$customer['companyName']) ?: $customer['applicantName'])?></label>
+                                <?php endforeach; ?>
+                            </div>
+                        </details>
+                        <small class="text-muted">One lead per selected customer.</small>
+                    </div>
                     <div class="col-md-4 form-group"><label for="quickProduct">Product *</label><select class="form-control" id="quickProduct" name="productID" required><option value="">Choose product</option><?php foreach ($quickProducts as $product): ?><option value="<?=(int)$product['id']?>" data-quantity="<?=$escape($product['prodQty'])?>"><?=$escape($product['prodName'])?> — <?=$escape($product['vendorName'])?></option><?php endforeach; ?></select></div>
                     <div class="col-md-2 form-group"><label for="quickQuantity">Quantity</label><input class="form-control" id="quickQuantity" name="quantity" placeholder="Optional"></div>
                     <div class="col-md-2 form-group"><label for="quickFollowUp">Follow up</label><input class="form-control" type="date" id="quickFollowUp" name="nextFollowUp" value="<?=date('Y-m-d', strtotime('+2 days'))?>"></div>
@@ -434,6 +463,26 @@ include "include/header.php";
 </div>
 </section>
 <script>
+var customerPicker = document.getElementById('quickCustomers');
+var customerSearch = document.getElementById('quickCustomerSearch');
+var customerSummary = document.getElementById('quickCustomerSummary');
+customerSearch.addEventListener('input', function () {
+    var search = this.value.trim().toLowerCase();
+    customerPicker.querySelectorAll('.lead-customer-options label').forEach(function (label) {
+        label.style.display = label.textContent.toLowerCase().includes(search) ? '' : 'none';
+    });
+});
+customerPicker.addEventListener('change', function () {
+    var count = customerPicker.querySelectorAll('input[type="checkbox"]:checked').length;
+    customerSummary.textContent = count ? count + ' selected' : 'Choose customers';
+});
+customerPicker.closest('form').addEventListener('submit', function (event) {
+    if (!customerPicker.querySelector('input[type="checkbox"]:checked')) {
+        event.preventDefault();
+        customerPicker.open = true;
+        customerSearch.focus();
+    }
+});
 var quickProduct = document.getElementById('quickProduct');
 if (quickProduct) quickProduct.addEventListener('change', function () {
     var option = this.options[this.selectedIndex];

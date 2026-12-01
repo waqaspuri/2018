@@ -89,6 +89,17 @@ function ordersDownloadZip($conn, $orderID, $fileType)
 }
 
 ensureLeadPipelineSchema($conn);
+$sourceLeadID = (int)($_GET['fromLead'] ?? 0);
+$sourceLead = null;
+if ($sourceLeadID > 0 && ($_GET['action'] ?? '') === 'add') {
+    $sourceLead = mysqli_fetch_assoc(mysqli_query($conn, "SELECT vendorID,customerID,productID FROM orders
+        WHERE id=$sourceLeadID AND statusID=1 AND leadArchived=0 AND leadConvertedAt IS NULL
+        AND leadStage NOT IN ('Deal Lost / Cancelled','PI Issued / Order Confirmed')"));
+    if (!$sourceLead) {
+        http_response_code(409);
+        exit('This lead is no longer available for conversion.');
+    }
+}
 $modifiedDateColumn = mysqli_query($conn, "SHOW COLUMNS FROM orders LIKE 'modifiedDate'");
 if ($modifiedDateColumn && mysqli_num_rows($modifiedDateColumn) === 0) {
     mysqli_query($conn, "ALTER TABLE orders ADD COLUMN modifiedDate DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP AFTER createdDate");
@@ -241,6 +252,26 @@ if(isset($_POST['submit']) && $_POST['submit'] == "Submit"){
     }
 
     if(isset($_POST['action']) && $_POST['action'] == "add"){
+        if ($sourceLead) {
+            $status = (int)($_POST['statusID'] ?? 0);
+            if ($status <= 1 || !mysqli_num_rows(mysqli_query($conn, "SELECT id FROM status WHERE id=$status AND id<>4"))) {
+                http_response_code(422);
+                exit('Select an order status before saving.');
+            }
+            foreach ($sourceLead as $field => $value) {
+                $_POST[$field] = (int)$value;
+            }
+            mysqli_begin_transaction($conn);
+            mysqli_query($conn, "UPDATE orders SET leadStage='PI Issued / Order Confirmed',
+                leadArchived=1,leadNextFollowUp=NULL,leadConvertedAt=NOW()
+                WHERE id=$sourceLeadID AND statusID=1 AND leadArchived=0 AND leadConvertedAt IS NULL
+                AND leadStage NOT IN ('Deal Lost / Cancelled','PI Issued / Order Confirmed')");
+            if (mysqli_affected_rows($conn) !== 1) {
+                mysqli_rollback($conn);
+                http_response_code(409);
+                exit('This lead is no longer available for conversion.');
+            }
+        }
         $orderImgNm = "";
         $shippingDocImgNm = "";
         $uploadfile = "";
@@ -263,12 +294,23 @@ if(isset($_POST['submit']) && $_POST['submit'] == "Submit"){
         }
         $documentReceivedDateSql = !empty($_POST['documentReceivedDate']) ? "'" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['documentReceivedDate'])) . "'" : "NULL";
         $submittedStatusID = !empty($_POST['statusID']) ? (int)$_POST['statusID'] : 1;
+        if ($submittedStatusID === 1) {
+            foreach (array('eta', 'newETA', 'settlementSupplier', 'settlementApplicant', 'settlementDetails') as $field) {
+                $_POST[$field] = '';
+            }
+            $_POST['settlementIDs'] = array();
+        }
         $submittedUnitPrice = (isset($_POST['unitPrice']) && trim((string)$_POST['unitPrice']) !== '' && is_numeric($_POST['unitPrice'])) ? (float)$_POST['unitPrice'] : 0;
         $submittedTotalAmt = (isset($_POST['totalAmt']) && trim((string)$_POST['totalAmt']) !== '' && is_numeric($_POST['totalAmt'])) ? (float)$_POST['totalAmt'] : 0;
         mysqli_query($conn, "INSERT INTO orders (orderImgNm,shippingDocImgNm,documentDate,documentReceivedDate,lead_time,expiryDate,latestDateShipment,billNo,documentOrderNo,invoiceNo,shippingDocInfo,statusID,orderUOM,vendorID,customerID,productID,unitPrice,quantity,totalAmt,orderOrigin,orderDelievery,orderPackaging,orderTransport,dta,eta,newETA,paymentTerms,orderImg,shippingDocImg,bankInfo,termCondition,settlementSupplier,settlementApplicant,settlementIDs,settlementDetails,createdDate) VALUES
-('" . mysqli_real_escape_string($conn, $orderImgNm) . "','" . mysqli_real_escape_string($conn, $shippingDocImgNm) . "','" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['documentDate'])) . "'," . $documentReceivedDateSql . ",'" . mysqli_real_escape_string($conn, (int)($_POST['lead_time'] ?? 0)) . "','" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['expiryDate'] ?? '')) . "','" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['latestDateShipment'] ?? '')) . "','" . mysqli_real_escape_string($conn, $_POST['billNo'] ?? '') . "','" . mysqli_real_escape_string($conn, $_POST['documentOrderNo'] ?? '') . "','" . mysqli_real_escape_string($conn, $_POST['invoiceNo'] ?? '') . "','" . mysqli_real_escape_string($conn, $_POST['shippingDocInfo'] ?? '') . "','" . $submittedStatusID . "','" . mysqli_real_escape_string($conn, $_POST['orderUOM'] ?? '') . "','" . mysqli_real_escape_string($conn, $_POST['vendorID']) . "','" . mysqli_real_escape_string($conn, $_POST['customerID']) . "','" . mysqli_real_escape_string($conn, $_POST['productID']) . "','" . $submittedUnitPrice . "','" . mysqli_real_escape_string($conn, $_POST['quantity'] ?? '') . "','" . $submittedTotalAmt . "','" . mysqli_real_escape_string($conn, $_POST['orderOrigin'] ?? '') . "','" . mysqli_real_escape_string($conn, $_POST['orderDelievery'] ?? '') . "','" . mysqli_real_escape_string($conn, $_POST['orderPackaging'] ?? '') . "','" . mysqli_real_escape_string($conn, $_POST['orderTransport'] ?? '') . "','" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['dta'] ?? '')) . "','" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['eta'] ?? '')) . "','" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['newETA'] ?? '')) . "','" . mysqli_real_escape_string($conn, $_POST['paymentTerms'] ?? '') . "','" . $uploadfile . "','" . $uploadfile2 . "','" . mysqli_real_escape_string($conn, $_POST['bankInfo'] ?? '') . "','" . mysqli_real_escape_string($conn, $_POST['termCondition'] ?? '') . "',
+('" . mysqli_real_escape_string($conn, $orderImgNm) . "','" . mysqli_real_escape_string($conn, $shippingDocImgNm) . "','" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['documentDate'])) . "'," . $documentReceivedDateSql . ",'" . mysqli_real_escape_string($conn, (int)($_POST['lead_time'] ?? 0)) . "','" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['expiryDate'] ?? '')) . "','" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['latestDateShipment'] ?? '')) . "','" . mysqli_real_escape_string($conn, $_POST['billNo'] ?? '') . "','" . mysqli_real_escape_string($conn, $_POST['documentOrderNo'] ?? '') . "','" . mysqli_real_escape_string($conn, $_POST['invoiceNo'] ?? '') . "','" . mysqli_real_escape_string($conn, $_POST['shippingDocInfo'] ?? '') . "','" . $submittedStatusID . "','" . mysqli_real_escape_string($conn, $_POST['orderUOM'] ?? '') . "','" . mysqli_real_escape_string($conn, $_POST['vendorID']) . "','" . mysqli_real_escape_string($conn, $_POST['customerID']) . "','" . mysqli_real_escape_string($conn, $_POST['productID']) . "','" . $submittedUnitPrice . "','" . mysqli_real_escape_string($conn, $_POST['quantity'] ?? '') . "','" . $submittedTotalAmt . "','" . mysqli_real_escape_string($conn, $_POST['orderOrigin'] ?? '') . "','" . mysqli_real_escape_string($conn, $_POST['orderDelievery'] ?? '') . "','" . mysqli_real_escape_string($conn, $_POST['orderPackaging'] ?? '') . "','" . mysqli_real_escape_string($conn, $_POST['orderTransport'] ?? '') . "','" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['dta'] ?? '')) . "','" . mysqli_real_escape_string($conn, (trim((string)($_POST['eta'] ?? '')) === '' && $submittedStatusID === 1 ? '' : sqlDtFormat($_POST['eta'] ?? ''))) . "','" . mysqli_real_escape_string($conn, (trim((string)($_POST['newETA'] ?? '')) === '' && $submittedStatusID === 1 ? '' : sqlDtFormat($_POST['newETA'] ?? ''))) . "','" . mysqli_real_escape_string($conn, $_POST['paymentTerms'] ?? '') . "','" . $uploadfile . "','" . $uploadfile2 . "','" . mysqli_real_escape_string($conn, $_POST['bankInfo'] ?? '') . "','" . mysqli_real_escape_string($conn, $_POST['termCondition'] ?? '') . "',
 '" . mysqli_real_escape_string($conn, $_POST['settlementSupplier']) . "','" . mysqli_real_escape_string($conn, $_POST['settlementApplicant']) . "','" . mysqli_real_escape_string($conn, @implode(",", (is_array($_POST['settlementIDs'] ?? null) ? $_POST['settlementIDs'] : array()))) . "','" . mysqli_real_escape_string($conn, $_POST['settlementDetails'] ?? '') . "','" . currDateTimeGmt() . "')");
 $orderID = mysqli_insert_id($conn);
+if ($sourceLead && !$orderID) {
+    mysqli_rollback($conn);
+    http_response_code(500);
+    exit('The new order could not be saved.');
+}
 saveOrderAgent($conn, (int)$orderID, $submittedAgent);
 mysqli_query($conn, "UPDATE orders SET orderUUID=UUID() WHERE id='" . $orderID . "'");
 
@@ -295,6 +337,11 @@ if(is_array($imagesName2) && count($imagesName2)>0){
         mysqli_query($conn,"INSERT INTO order_images (fileName,isOrder,orderImg,orderID) VALUES ('". $fileNm2['filename'] ."','0','". $uploadfile2 ."','". $orderID ."')");
         $sno2++;
     }
+}
+if ($sourceLead) {
+    mysqli_commit($conn);
+    header("Location: orders.php?action=view&id=" . (int)$orderID);
+    exit;
 }
 header("location: orders.php?act=1");
 
@@ -337,7 +384,7 @@ header("location: orders.php?act=1");
         $submittedStatusID = !empty($_POST['statusID']) ? (int)$_POST['statusID'] : 1;
         $submittedUnitPrice = (isset($_POST['unitPrice']) && trim((string)$_POST['unitPrice']) !== '' && is_numeric($_POST['unitPrice'])) ? (float)$_POST['unitPrice'] : 0;
         $submittedTotalAmt = (isset($_POST['totalAmt']) && trim((string)$_POST['totalAmt']) !== '' && is_numeric($_POST['totalAmt'])) ? (float)$_POST['totalAmt'] : 0;
-        mysqli_query($conn, "UPDATE orders SET ".$sqlCondition2.$sqlCondition."documentDate='" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['documentDate'])) . "',documentReceivedDate=" . $documentReceivedDateSql . ",lead_time='" . mysqli_real_escape_string($conn, (int)($_POST['lead_time'] ?? 0)) . "',expiryDate='" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['expiryDate'] ?? '')) . "',latestDateShipment='" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['latestDateShipment'] ?? '')) . "',billNo='" . mysqli_real_escape_string($conn, $_POST['billNo'] ?? '') . "',documentOrderNo='" . mysqli_real_escape_string($conn, $_POST['documentOrderNo'] ?? '') . "',invoiceNo='" . mysqli_real_escape_string($conn, $_POST['invoiceNo'] ?? '') . "',shippingDocInfo='" . mysqli_real_escape_string($conn, $_POST['shippingDocInfo'] ?? '') . "',statusID='" . $submittedStatusID . "',orderUOM='" . mysqli_real_escape_string($conn, $_POST['orderUOM'] ?? '') . "',vendorID='" . (int)$existingAssociations['vendorID'] . "',customerID='" . (int)$existingAssociations['customerID'] . "',productID='" . (int)$existingAssociations['productID'] . "',unitPrice='" . $submittedUnitPrice . "',quantity='" . mysqli_real_escape_string($conn, $_POST['quantity'] ?? '') . "',totalAmt='" . $submittedTotalAmt . "',orderOrigin='" . mysqli_real_escape_string($conn, $_POST['orderOrigin'] ?? '') . "',orderDelievery='" . mysqli_real_escape_string($conn, $_POST['orderDelievery'] ?? '') . "',orderPackaging='" . mysqli_real_escape_string($conn, $_POST['orderPackaging'] ?? '') . "',orderTransport='" . mysqli_real_escape_string($conn, $_POST['orderTransport'] ?? '') . "',dta='" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['dta'] ?? '')) . "',eta='" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['eta'] ?? '')) . "',newETA='" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['newETA'] ?? '')) . "',paymentTerms='" . mysqli_real_escape_string($conn, $_POST['paymentTerms'] ?? '') . "',
+        mysqli_query($conn, "UPDATE orders SET ".$sqlCondition2.$sqlCondition."documentDate='" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['documentDate'])) . "',documentReceivedDate=" . $documentReceivedDateSql . ",lead_time='" . mysqli_real_escape_string($conn, (int)($_POST['lead_time'] ?? 0)) . "',expiryDate='" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['expiryDate'] ?? '')) . "',latestDateShipment='" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['latestDateShipment'] ?? '')) . "',billNo='" . mysqli_real_escape_string($conn, $_POST['billNo'] ?? '') . "',documentOrderNo='" . mysqli_real_escape_string($conn, $_POST['documentOrderNo'] ?? '') . "',invoiceNo='" . mysqli_real_escape_string($conn, $_POST['invoiceNo'] ?? '') . "',shippingDocInfo='" . mysqli_real_escape_string($conn, $_POST['shippingDocInfo'] ?? '') . "',statusID='" . $submittedStatusID . "',orderUOM='" . mysqli_real_escape_string($conn, $_POST['orderUOM'] ?? '') . "',vendorID='" . (int)$existingAssociations['vendorID'] . "',customerID='" . (int)$existingAssociations['customerID'] . "',productID='" . (int)$existingAssociations['productID'] . "',unitPrice='" . $submittedUnitPrice . "',quantity='" . mysqli_real_escape_string($conn, $_POST['quantity'] ?? '') . "',totalAmt='" . $submittedTotalAmt . "',orderOrigin='" . mysqli_real_escape_string($conn, $_POST['orderOrigin'] ?? '') . "',orderDelievery='" . mysqli_real_escape_string($conn, $_POST['orderDelievery'] ?? '') . "',orderPackaging='" . mysqli_real_escape_string($conn, $_POST['orderPackaging'] ?? '') . "',orderTransport='" . mysqli_real_escape_string($conn, $_POST['orderTransport'] ?? '') . "',dta='" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['dta'] ?? '')) . "',eta='" . mysqli_real_escape_string($conn, (trim((string)($_POST['eta'] ?? '')) === '' && $submittedStatusID === 1 ? '' : sqlDtFormat($_POST['eta'] ?? ''))) . "',newETA='" . mysqli_real_escape_string($conn, (trim((string)($_POST['newETA'] ?? '')) === '' && $submittedStatusID === 1 ? '' : sqlDtFormat($_POST['newETA'] ?? ''))) . "',paymentTerms='" . mysqli_real_escape_string($conn, $_POST['paymentTerms'] ?? '') . "',
 bankInfo='" . mysqli_real_escape_string($conn, $_POST['bankInfo']) . "',termCondition='" . mysqli_real_escape_string($conn, $_POST['termCondition']) . "',settlementSupplier='" . mysqli_real_escape_string($conn, $_POST['settlementSupplier']) . "',settlementApplicant='" . mysqli_real_escape_string($conn, $_POST['settlementApplicant']) . "',settlementIDs='" . mysqli_real_escape_string($conn, @implode(",", (is_array($_POST['settlementIDs'] ?? null) ? $_POST['settlementIDs'] : array()))) . "',settlementDetails='" . mysqli_real_escape_string($conn, $_POST['settlementDetails'] ?? '') . "' WHERE id='" . $_POST['id'] . "'");
 
         saveOrderAgent($conn, $existingOrderID, $submittedAgent);
@@ -477,6 +524,11 @@ if(isset($_GET['action']) && $_GET['action'] == "edit"){
     $vendorID = '';
     $customerID = '';
     $productID = '';
+    if ($sourceLead) {
+        $vendorID = (int)$sourceLead['vendorID'];
+        $customerID = (int)$sourceLead['customerID'];
+        $productID = (int)$sourceLead['productID'];
+    }
     $bankInfo = '';
     $termCondition = '';
     $settlementSupplier = '';
@@ -1170,6 +1222,13 @@ $("#quantity").change(function(){
     $("#totalAmt").val(unitPrc*quantity);
 });
 updatePartyNotes();
+var orderStatus = $('#orderStatus');
+function updateLeadFields() {
+    var isLead = orderStatus.val() === '1';
+    $('[data-hide-for-lead]').prop('hidden', isLead);
+}
+orderStatus.on('change', updateLeadFields);
+updateLeadFields();
 });
 </script>
 <section role="main" class="content-body">
@@ -1200,7 +1259,7 @@ if(isset($_GET['act'])){
 </header>
 <div class="panel-body">
 <form class="form-horizontal form-bordered" method="post" enctype="multipart/form-data">
-<?php if ($action === 'add'): ?>
+<?php if ($action === 'add' && !$sourceLead): ?>
 <div class="alert alert-info" id="partyNotesPanel" style="margin:0 0 20px;padding:14px 16px;border-left:4px solid #4b91c8;background:#f3f8fc">
 <strong style="display:block;margin-bottom:10px">Vendor and customer notes</strong>
 <div class="row">
@@ -1212,7 +1271,7 @@ if(isset($_GET['act'])){
 <div class="form-group">
 <label class="col-md-2 control-label" for="inputDefault">Vendor *</label>
 <div class="col-md-9 selectSrch">
-<select class="selectpicker form-control" data-selected-text-format="values" name="vendorID" id="vendorID" data-live-search="true" data-live-search-placeholder="Search" required <?=$action === 'update' ? 'disabled' : '';?>>
+<select class="selectpicker form-control" data-selected-text-format="values" name="vendorID" id="vendorID" data-live-search="true" data-live-search-placeholder="Search" required <?=($action === 'update' || $sourceLead) ? 'disabled' : '';?>>
 <option value="">- Select -</option>
 <?php
 $sqlVndr = mysqli_query($conn,"SELECT id,companyName,moreInfo FROM customers WHERE type='2' ORDER BY companyName ASC");
@@ -1221,14 +1280,14 @@ while($rowsVndr = mysqli_fetch_assoc($sqlVndr)){
 }
 ?>
 </select>
-<?php if ($action === 'update'): ?><input type="hidden" name="vendorID" value="<?=(int)$vendorID;?>"><?php else: ?>
+<?php if ($action === 'update' || $sourceLead): ?><input type="hidden" name="vendorID" value="<?=(int)$vendorID;?>"><?php else: ?>
 <button type="button" class="btn btn-primary" style="margin-top:8px;padding:8px 16px" onclick="openQuickParty('vendor')">Add Vendor</button>
 <?php endif; ?>
 </div></div>
 <div class="form-group">
 <label class="col-md-2 control-label" for="inputDefault">Customer *</label>
 <div class="col-md-9 selectSrch">
-<select class="selectpicker form-control" data-selected-text-format="values" name="customerID" id="customerID" data-live-search="true" data-live-search-placeholder="Search" required <?=$action === 'update' ? 'disabled' : '';?>>
+<select class="selectpicker form-control" data-selected-text-format="values" name="customerID" id="customerID" data-live-search="true" data-live-search-placeholder="Search" required <?=($action === 'update' || $sourceLead) ? 'disabled' : '';?>>
 <option value="">- Select -</option>
 <?php
 $sqlCust = mysqli_query($conn,"SELECT id,companyName,moreInfo FROM customers WHERE type='1' ORDER BY applicantName ASC");
@@ -1237,7 +1296,7 @@ while($rowsCust = mysqli_fetch_assoc($sqlCust)){
 }
 ?>
 </select>
-<?php if ($action === 'update'): ?><input type="hidden" name="customerID" value="<?=(int)$customerID;?>"><?php else: ?>
+<?php if ($action === 'update' || $sourceLead): ?><input type="hidden" name="customerID" value="<?=(int)$customerID;?>"><?php else: ?>
 <button type="button" class="btn btn-success" style="margin-top:8px;padding:8px 16px" onclick="openQuickParty('customer')">Add Customer</button>
 <?php endif; ?>
 </div></div>
@@ -1272,7 +1331,7 @@ while($agentOption=mysqli_fetch_assoc($agentOptions)): ?>
 <div class="form-group">
 <label class="col-md-2 control-label" for="inputDefault">Product *</label>
 <div class="col-md-9">
-<select class="form-control" name="productID" id="productID" required <?=$action === 'update' ? 'disabled' : '';?>>
+<select class="form-control" name="productID" id="productID" required <?=($action === 'update' || $sourceLead) ? 'disabled' : '';?>>
 <?php
 if(!empty($vendorID)){
     echo '<option value="">- Select -</option>';
@@ -1288,14 +1347,16 @@ if(!empty($vendorID)){
 <?php if ($action === 'update'): ?><input type="hidden" name="productID" value="<?=(int)$productID;?>"><?php endif; ?>
 </div></div>
 <div class="form-group">
-<label class="col-md-2 control-label" for="inputDefault">Status (defaults to Lead)</label>
+<label class="col-md-2 control-label" for="orderStatus">Status</label>
 <div class="col-md-9 selectSrch">
-<select class="form-control" name="statusID" >
-<option value="">- Select -</option>
+<select class="form-control" name="statusID" id="orderStatus" <?=$sourceLead ? 'required' : ''?>>
+<?php if ($sourceLead): ?><option value="">Select order status</option><?php endif; ?>
 <?php
 $sqlStus = mysqli_query($conn,"SELECT id,status FROM status ORDER BY id ASC");
 while($rowsStus = mysqli_fetch_assoc($sqlStus)){
-    echo '<option value="'.$rowsStus['id'].'" '.($rowsStus['id']==$statusID?'selected="selected"':'').' >'.$rowsStus['status'].'</option>';
+    if ($sourceLead && in_array((int)$rowsStus['id'], array(1, 4), true)) continue;
+    $statusLabel = (int)$rowsStus['id'] === 1 ? 'Lead issue proforma invoice' : $rowsStus['status'];
+    echo '<option value="'.(int)$rowsStus['id'].'" '.((int)$rowsStus['id']===((int)$statusID ?: 1)?'selected="selected"':'').'>'.htmlspecialchars($statusLabel, ENT_QUOTES, 'UTF-8').'</option>';
 }
 ?>
 </select>
@@ -1364,14 +1425,14 @@ while($rowsStus = mysqli_fetch_assoc($sqlStus)){
 <?=(isset($dta) && $dta!="--")?'<a title="Remove this date" onclick="return confirm(\'Are you sure you want to remove?\');" href="orders.php?action=edit&id='.$id.'&act=delDate&field=dta"><i class="fa fa-times delIcon"></i> Remove</a>':'';?>
 </div>
 </div>
-<div class="col-md-4">
+<div class="col-md-4" data-hide-for-lead>
 <label class="col-md-4 control-label" for="inputDefault">ETA</label>
 <div class="col-md-8">
 <input type="text" class="form-control eta" readonly="readonly" data-date-format="dd-mm-yyyy" name="eta" value="<?=($eta!="")?viewDateFormat($eta):''?>" id="inputDefault" >
 <?=(isset($eta) && $eta!="--")?'<a title="Remove this date" onclick="return confirm(\'Are you sure you want to remove?\');" href="orders.php?action=edit&id='.$id.'&act=delDate&field=eta"><i class="fa fa-times delIcon"></i> Remove</a>':'';?>
 </div>
 </div>
-<div class="col-md-4">
+<div class="col-md-4" data-hide-for-lead>
 <label class="col-md-4 control-label" for="inputDefault">New ETA</label>
 <div class="col-md-8">
 <input type="text" class="form-control newETA" readonly="readonly" data-date-format="dd-mm-yyyy" name="newETA" value="<?=($newETA!="")?viewDateFormat($newETA):''?>" id="inputDefault" >
@@ -1466,7 +1527,7 @@ if($orderImg==""){  echo '<input type="file" class="form-control" name="orderImg
 <div class="col-md-4">
 <label class="col-md-4 control-label" for="inputDefault">Lead Time</label>
 <div class="col-md-8">
-<input type="number" min="0" class="form-control" name="lead_time" value="<?=isset($lead_time)?(int)$lead_time:''?>" id="lead_time" >
+<input type="number" min="0" class="form-control" name="lead_time" value="<?=($lead_time ?? '') !== '' ? (int)$lead_time : ''?>" id="lead_time" >
 <span class="hintTxt">Days</span>
 </div>
 </div>
@@ -1563,6 +1624,7 @@ if ($action == 'update') {
 <textarea class="summernote" id="termCondition" name="termCondition" data-plugin-summernote data-plugin-options='{ "height": 100, "codemirror": { "theme": "ambiance" } }'><?php echo htmlspecialchars($termCondition); ?></textarea>
 </div>
 </div>
+<div data-hide-for-lead>
 <div class="form-group">
 <label class="col-md-2 control-label" for="inputDefault">&nbsp;</label>
 <div class="col-md-9"><b>Settlement</b></div>
@@ -1594,6 +1656,7 @@ if ($action == 'update') {
 <div class="form-group">
 <label class="col-md-2 control-label" for="settlementDetails">Settlement details</label>
 <div class="col-md-9"><textarea class="form-control" id="settlementDetails" name="settlementDetails" rows="4" placeholder="Add payment, timing, remittance, licensing, or other settlement notes."><?=htmlspecialchars((string)$settlementDetails, ENT_QUOTES, 'UTF-8')?></textarea></div>
+</div>
 </div>
 <div class="form-group">
 <label class="col-md-5 control-label" for="inputDisabled">&nbsp;</label>

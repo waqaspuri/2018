@@ -104,8 +104,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             header('Location: leads.php?view=active&selected=' . $orderID); exit;
         }
         if ($leadAction === 'convert') {
-            mysqli_query($conn, "UPDATE orders SET leadStage='PI Issued / Order Confirmed',leadArchived='0',statusID='3',leadNextFollowUp=NULL,leadConvertedAt=NOW() WHERE id='" . $orderID . "' AND leadArchived='0' AND statusID='1'");
-            header('Location: orders.php?action=edit&id=' . $orderID . '&converted=1'); exit;
+            header('Location: orders.php?action=add&fromLead=' . $orderID); exit;
         }
         if ($leadAction === 'followup') {
             $followUpNote = trim((string)($_POST['followUpNote'] ?? 'Follow-up completed'));

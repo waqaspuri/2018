@@ -1363,6 +1363,11 @@ $(".repeatDate").datepicker({todayHighlight:true,autoclose:true});
 .task-editor .bootstrap-select .dropdown-menu li.selected > a { background:#eff6ff; color:#1d4ed8; }
 .task-editor .task-template-picker { display:grid; gap:10px; justify-items:start; min-width:0; margin-bottom:12px; }
 .task-editor .task-template-row { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); align-items:start; gap:12px 16px; margin-top:12px; }
+.task-editor .task-template-row { padding:12px; border:1px solid #e2e8f0; border-radius:9px; background:#f8fafc; }
+.task-editor .task-merge-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.task-editor .task-merge-row .task-template-picker { gap:5px; margin:0; }
+.task-editor .task-merge-row label { margin:0; font-size:12px; font-weight:600; }
+@media(max-width:767px) { .task-editor .task-merge-row { grid-template-columns:minmax(0,1fr); } }
 .task-editor .task-template-row .task-template-picker { gap:6px; margin-bottom:0; justify-items:stretch; }
 .task-editor .task-template-row .task-template-picker > label[for] { margin:0; font-size:12px; font-weight:600; line-height:1.4; }
 .task-editor .task-template-row .task-template-picker > .checkbox-inline,
@@ -1605,40 +1610,6 @@ echo '<option value="'.$rowSMSTmp['id'].'" '.((($rowSMSTmp['id']==$taskSMSID) ||
 </div>
 
 <div class="form-group">
-<label class="col-md-2 control-label" for="inputDefault">Merge Tags</label>
-<div class="col-md-9">
-<select class="selectpicker form-control" data-live-search="true" id="texteditor_selection">
-    <option value=""></option>
-    <option value="{unit_price}">{unit_price}</option>
-    <option value="{quantity}">{quantity}</option>
-    <option value="{total_amount}">{total_amount}</option>
-    <option value="{order_transport}">{order_transport}</option>
-    <option value="{product_name}">{product_name}</option>
-    <option value="{document_order_number}">{document_order_number}</option>
-    <option value="{proforma_invoice}">{proforma_invoice}</option>
-    <option value="{second_email}">{second_email}</option>
-    <option value="{arrival_date}">{arrival_date}</option>
-    <option value="{departure_date}">{departure_date}</option>
-    <option value="{document_bill_no}">{document_bill_no}</option>
-    <option value="{doucment_expiry_date}">{doucment_expiry_date}</option>
-	<option value="{arrival_new_date}">{arrival_new_date}</option>
-    <option value="{payment_terms}">{payment_terms}</option>
-    <option value="{shipping_info}">{shipping_info}</option>
-
-</select>
-<script>
-$('#texteditor_selection').change(function(){
-
-$('#taskMessage').code($('#taskMessage').code()+" "+$('#texteditor_selection option:selected').text());
-
-
-});
-</script>
-</div>
-</div>
-
-
-<div class="form-group">
 <label class="col-md-2 control-label" for="inputDefault">Message By Email</label>
 <div class="col-md-9 taskMessageInfo">
 
@@ -1723,6 +1694,39 @@ $('#taskMessage').code($('#taskMessage').code()+" "+$('#texteditor_selection opt
 </div>
 
 <div class="form-group">
+<div class="col-md-offset-2 col-md-9">
+<div class="task-merge-row">
+<?php
+$taskMergeTags = array('unit_price', 'quantity', 'total_amount', 'order_transport', 'product_name',
+    'document_order_number', 'proforma_invoice', 'second_email', 'arrival_date', 'departure_date',
+    'document_bill_no', 'doucment_expiry_date', 'arrival_new_date', 'payment_terms', 'shipping_info');
+foreach (array('texteditor_selection' => 'Email merge tags', 'sms_selection' => 'SMS merge tags') as $pickerID => $label):
+?>
+<div class="task-template-picker">
+<label for="<?=$pickerID?>"><?=$label?></label>
+<select class="selectpicker form-control" data-live-search="true" data-width="100%" id="<?=$pickerID?>">
+    <option value="">Choose a tag</option>
+    <?php foreach ($taskMergeTags as $tag): ?><option value="{<?=$tag?>}">{<?=$tag?>}</option><?php endforeach; ?>
+</select>
+</div>
+<?php endforeach; ?>
+</div>
+</div>
+</div>
+<script>
+$('#texteditor_selection, #sms_selection').on('change', function () {
+    if (!this.value) return;
+    if (this.id === 'texteditor_selection') {
+        var email = $('#taskMessage');
+        email.code(email.code() + ' ' + this.value);
+    } else {
+        var sms = $('#taskSMS');
+        sms.val(sms.val() + ' ' + this.value);
+    }
+    $(this).val('').selectpicker('render');
+});
+</script>
+<div class="form-group">
 <label class="col-md-2 control-label" for="taskAttachment">Attachment</label>
 <div class="col-md-9">
 <input type="file" class="form-control" name="taskAttachments[]" id="taskAttachment" multiple accept="application/pdf,application/zip,.pdf,.zip,image/*">
@@ -1730,37 +1734,6 @@ $('#taskMessage').code($('#taskMessage').code()+" "+$('#texteditor_selection opt
 <?php $taskFiles = !empty($id) ? taskAttachments($conn, $id) : array(); if (!empty($taskFiles)): ?><br><b>Current files:</b><?php foreach ($taskFiles as $taskFile): ?><div><a href="<?=$siteUrlMain?>img/<?=rawurlencode($taskFile['storedFile'])?>" target="_blank"><?=htmlspecialchars($taskFile['fileName'])?></a></div><?php endforeach; ?><?php endif; ?>
 </div>
 </div>
-
-<div class="form-group">
-<label class="col-md-2 control-label" for="inputDefault">Tags</label>
-<div class="col-md-9">
-<select class="selectpicker form-control" data-live-search="true" id="sms_selection">
-    <option value="{unit_price}">{unit_price}</option>
-    <option value="{quantity}">{quantity}</option>
-    <option value="{total_amount}">{total_amount}</option>
-    <option value="{order_transport}">{order_transport}</option>
-    <option value="{product_name}">{product_name}</option>
-    <option value="{document_order_number}">{document_order_number}</option>
-    <option value="{proforma_invoice}">{proforma_invoice}</option>
-    <option value="{second_email}">{second_email}</option>
-    <option value="{arrival_date}">{arrival_date}</option>
-    <option value="{departure_date}">{departure_date}</option>
-    <option value="{document_bill_no}">{document_bill_no}</option>
-    <option value="{doucment_expiry_date}">{doucment_expiry_date}</option>
-	<option value="{arrival_new_date}">{arrival_new_date}</option>
-    <option value="{payment_terms}">{payment_terms}</option>
-    <option value="{shipping_info}">{shipping_info}</option>
-
-</select>
-<script>
-$('#sms_selection').change(function(){
-    $('#taskSMS').val($('#taskSMS').val()+" "+$('#sms_selection option:selected').text());
-});
-</script>
-</br>
-</br>
-
-
 
 </section>
 <section class="task-editor-card" aria-labelledby="task-delivery-heading">

@@ -78,7 +78,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                     throw new RuntimeException('Could not insert lead.');
                 }
                 $orderID = (int)mysqli_insert_id($conn);
-                if ($note !== '' && !mysqli_query($conn, "INSERT INTO order_notes (orderID,statusID,orderTitle,orderNote,trackNote,createdDate) VALUES ('" . $orderID . "','1','','" . mysqli_real_escape_string($conn, $note) . "','0','" . $values['createdDate'] . "')")) {
+                if ($note !== '' && !mysqli_query($conn, "INSERT INTO order_notes (orderID,statusID,orderTitle,orderNote,trackNote,createdDate) VALUES ('" . $orderID . "','1','" . mysqli_real_escape_string($conn, $note) . "','','1','" . $values['createdDate'] . "')")) {
                     throw new RuntimeException('Could not insert lead note.');
                 }
             }
@@ -307,7 +307,7 @@ include "include/header.php";
                         </select>
                     </div>
                     <div class="col-md-3 form-group"><label for="quickReference">Customer reference</label><input class="form-control" id="quickReference" name="reference" placeholder="PO, inquiry or reference"></div>
-                    <div class="col-md-4 form-group"><label for="quickNote">Note</label><input class="form-control" id="quickNote" name="note" placeholder="What does the customer need?"></div>
+                    <div class="col-md-4 form-group"><label for="quickNote">Note title</label><input class="form-control" id="quickNote" name="note" maxlength="255" placeholder="What does the customer need?"></div>
                     <div class="col-md-2 form-group"><label>&nbsp;</label><button class="btn btn-primary btn-block" type="submit"><i class="fa fa-bolt"></i> Add lead</button></div>
                 </div>
             </form>

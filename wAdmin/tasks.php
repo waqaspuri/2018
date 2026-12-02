@@ -1261,7 +1261,20 @@ $('#taskForm').on('submit', function(event){
         return confirm('Due Date and Repeat Date are the same. Do you want to continue?');
     }
 });
-$("#taskSMSID").change(function(){ $('#saveSMSTemplate').prop('checked', false); $.ajax({ url:"<?=$siteUrl;?>assignAjax.php?act=smsTmp&id=" + $(this).val(),type: "GET",success: function(data){ $('#taskSMS').html(data); } }); });
+$('#taskSMSID').on('change', function () {
+    var picker = this;
+    var templateID = picker.value;
+    $('#saveSMSTemplate').prop('checked', false);
+    if (!templateID) return;
+    $.ajax({
+        url: '<?=$siteUrl;?>assignAjax.php',
+        data: {act: 'smsTmp', id: templateID},
+        dataType: 'text',
+        success: function (message) {
+            if (picker.value === templateID && message !== '') $('#taskSMS').val(message);
+        }
+    });
+});
 $("#taskMessageID").change(function(){ $('#saveEmailTemplate').prop('checked', false); $.ajax({ url:"<?=$siteUrl;?>assignAjax.php?act=mailTmp&id=" + $(this).val(),type: "GET",success: function(data){ var x = data; var optn=x.split(',~,');  $('#subject').val(optn[0]); $('.taskMessageInfo .note-editable').html(optn[1]); } }); });
 var whatsAppTemplates = <?=json_encode($whatsAppTemplates, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);?>;
 var whatsAppMappedVariables = <?=json_encode(whatsgTaskMergeTagNames());?>;

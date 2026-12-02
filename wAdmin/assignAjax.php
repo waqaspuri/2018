@@ -38,9 +38,13 @@ if($_GET['act']=="urs"){
 	$row = mysqli_fetch_assoc($sql);
 	echo $row['subject'].',~,'.$row['message'];
 }else if($_GET['act']=="smsTmp"){
-	$sql = mysqli_query($conn,"SELECT message FROM send_templates where id='".$_GET['id']."'");
+	header('Content-Type: text/plain; charset=UTF-8');
+	$templateID = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT, array('options' => array('min_range' => 1)));
+	if (!$templateID) exit;
+	$sql = mysqli_query($conn, "SELECT message FROM send_templates WHERE id=$templateID AND isSMS=1 LIMIT 1");
 	$row = mysqli_fetch_assoc($sql);
-	echo $row['message'];
+	echo $row['message'] ?? '';
+	exit;
 }else{
 	header('location: ../');
 }

@@ -1166,7 +1166,7 @@ updateRepeatScheduleFields(false);
 $("#orderID").change(function(){
     var orderID = $(this).val();
     var $assignTo = $('#assignTo');
-    $assignTo.empty().append(new Option('- Select -', ''));
+    $assignTo.empty().selectpicker('refresh');
     if (!orderID) return;
 
     $.ajax({
@@ -1174,15 +1174,18 @@ $("#orderID").change(function(){
         type: "GET",
         dataType: "json",
         success: function(contacts){
-            $assignTo.empty().append(new Option(contacts.length ? '- Select -' : 'No contacts available', ''));
+            $assignTo.empty();
             $.each(contacts, function(_, contact){
                 var option = new Option(contact.label, contact.id);
                 if (parseInt(contact.type, 10) === 3) option.style.color = 'red';
                 $assignTo.append(option);
             });
+            $assignTo.selectpicker('refresh');
         },
         error: function(){
-            $assignTo.empty().append(new Option('Could not load contacts', ''));
+            var unavailable = new Option('Could not load contacts', '');
+            unavailable.disabled = true;
+            $assignTo.empty().append(unavailable).selectpicker('refresh');
         }
     });
 });
@@ -1397,7 +1400,7 @@ echo '<option value="'.$rowsOP['id'].'" '.$selected.' >'.$rowsOP['prodName'].' (
 <div class="form-group">
 <label class="col-md-2 control-label" for="inputDefault">Priority</label>
 <div class="col-md-9 selectSrch">
-<select class="form-control" name="priorityID">
+<select class="selectpicker form-control" data-live-search="true" name="priorityID">
 <option value="">- Select -</option>
 <?php
 $sqlPrty = mysqli_query($conn,"SELECT id,priorityNm FROM task_priority ORDER BY priorityNm ASC");
@@ -1416,8 +1419,7 @@ while($rowsPrty = mysqli_fetch_assoc($sqlPrty)){
 <div class="form-group">
 <label class="col-md-2 control-label" for="inputDefault">Assign To * </label>
 <div class="col-md-9 selectSrch">
-<select class="form-control" name="assignTo[]" id="assignTo" multiple >
-<option>- Select -</option>
+<select class="selectpicker form-control" data-live-search="true" name="assignTo[]" id="assignTo" title="Select recipients" multiple >
 <?php
 if($action == "update" && (int)$orderID === 0){
     $assignToAry = array_filter(array_map('intval', explode(",", (string)$assignTo)));
@@ -1475,7 +1477,7 @@ if($action == "update" && (int)$orderID === 0){
 <div class="col-md-6">
 <label class="col-md-4 control-label"  for="inputDefault">Email Template</label>
 <div class="col-md-8"><div class="paddingTxt">
-<select class="form-control" name="taskMessageID" id="taskMessageID" >
+<select class="selectpicker form-control" data-live-search="true" name="taskMessageID" id="taskMessageID" >
 <option value="">- Select -</option>
 <?php
 $sqlMailTmp = mysqli_query($conn,"SELECT id,subject FROM send_templates WHERE isSMS='0' ORDER BY subject ASC");
@@ -1491,7 +1493,7 @@ echo '<option value="'.$rowMT['id'].'" '.((($rowMT['id']==$taskMessageID) || ($r
 <div class="col-md-6">
 <label class="col-md-3 control-label" style="padding:12px 0 0 0;" for="inputDefault">SMS Template</label>
 <div class="col-md-8"><div class="paddingTxt">
-<select class="form-control" name="taskSMSID" id="taskSMSID" >
+<select class="selectpicker form-control" data-live-search="true" name="taskSMSID" id="taskSMSID" >
 <option value="">- Select -</option>
 <?php
 $sqlSMSTmp = mysqli_query($conn,"SELECT id,subject FROM send_templates WHERE isSMS='1' ORDER BY subject ASC");
@@ -1508,7 +1510,7 @@ echo '<option value="'.$rowSMSTmp['id'].'" '.((($rowSMSTmp['id']==$taskSMSID) ||
 <div class="form-group">
 <label class="col-md-2 control-label" for="taskWhatsAppTemplate">WhatsApp Template</label>
 <div class="col-md-9">
-<select class="form-control" name="taskWhatsAppTemplate" id="taskWhatsAppTemplate">
+<select class="selectpicker form-control" data-live-search="true" name="taskWhatsAppTemplate" id="taskWhatsAppTemplate">
 <option value="">- Select -</option>
 <?php foreach ($whatsAppTemplates as $templateLabel=>$templateConfig): ?>
 <option value="<?=htmlspecialchars($templateLabel, ENT_QUOTES, 'UTF-8')?>" <?=((string)$taskWhatsAppTemplate===(string)$templateLabel?'selected':'')?>><?=htmlspecialchars($templateLabel, ENT_QUOTES, 'UTF-8')?> (<?=htmlspecialchars($templateConfig['name'], ENT_QUOTES, 'UTF-8')?><?php $templateMediaType = whatsgTemplateMediaType($templateConfig); echo $templateMediaType === 'document' ? ', document header' : ($templateMediaType === 'image' ? ', image header' : ''); ?>)</option>
@@ -1527,7 +1529,7 @@ echo '<option value="'.$rowSMSTmp['id'].'" '.((($rowSMSTmp['id']==$taskSMSID) ||
 <div class="form-group">
 <label class="col-md-2 control-label" for="inputDefault">Merge Tags</label>
 <div class="col-md-9">
-<select id="texteditor_selection">
+<select class="selectpicker form-control" data-live-search="true" id="texteditor_selection">
     <option value=""></option>
     <option value="{unit_price}">{unit_price}</option>
     <option value="{quantity}">{quantity}</option>
@@ -1663,7 +1665,7 @@ small {
 <div class="form-group">
 <label class="col-md-2 control-label" for="inputDefault">Tags</label>
 <div class="col-md-9">
-<select id="sms_selection">
+<select class="selectpicker form-control" data-live-search="true" id="sms_selection">
     <option value="{unit_price}">{unit_price}</option>
     <option value="{quantity}">{quantity}</option>
     <option value="{total_amount}">{total_amount}</option>

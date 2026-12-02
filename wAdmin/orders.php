@@ -245,6 +245,12 @@ if (isset($_POST['deleteOrder'])) {
     exit;
 }
 if(isset($_POST['submit']) && $_POST['submit'] == "Submit"){
+    foreach (array('expiryDate', 'latestDateShipment') as $field) {
+        $date = $_POST[$field] ?? '';
+        if (is_string($date) && preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $date, $parts)) {
+            $_POST[$field] = $parts[3] . '-' . $parts[2] . '-' . $parts[1];
+        }
+    }
     try { $submittedAgent = validateOrderAgentInput($conn, $_POST); }
     catch (InvalidArgumentException $error) {
         http_response_code(422);
@@ -284,14 +290,6 @@ if(isset($_POST['submit']) && $_POST['submit'] == "Submit"){
             $orderImgNm = $orderImg['filename'];
             move_uploaded_file($_FILES['orderImg']['tmp_name'], "../img/" . $uploadfile);
         }
-        $imageName2 = $_FILES["shippingDocImg"]["name"];
-        if(!empty($imageName2)){
-            $shippingDocImg = @pathinfo($imageName2);
-            $strDtMix = @date("d").substr((string)microtime(), 2, 6);
-            $uploadfile2 = $strDtMix.".".pathinfo($imageName2, PATHINFO_EXTENSION);
-            $shippingDocImgNm = $shippingDocImg['filename'];
-            move_uploaded_file($_FILES['shippingDocImg']['tmp_name'], "../img/" . $uploadfile2);
-        }
         $documentReceivedDateSql = !empty($_POST['documentReceivedDate']) ? "'" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['documentReceivedDate'])) . "'" : "NULL";
         $submittedStatusID = !empty($_POST['statusID']) ? (int)$_POST['statusID'] : 1;
         if ($submittedStatusID === 1) {
@@ -326,18 +324,6 @@ if(is_array($imagesName) && count($imagesName)>0){
         $sno++;
     }
 }
-$imagesName2 = isset($_FILES["shippingDocImgs"]["name"]) ? $_FILES["shippingDocImgs"]["name"] : null;
-if(is_array($imagesName2) && count($imagesName2)>0){
-    $sno2 = 0;
-    foreach($imagesName2 as $imgsVal2){
-        $fileNm2 = @pathinfo($imagesName2[$sno2]);
-        $strDtMix2 = @date("d").substr((string)microtime(), 2, 6);
-        $uploadfile2 = $strDtMix2.".".pathinfo($imagesName2[$sno2], PATHINFO_EXTENSION);
-        move_uploaded_file($_FILES['shippingDocImgs']['tmp_name'][$sno2], "../img/" . $uploadfile2);
-        mysqli_query($conn,"INSERT INTO order_images (fileName,isOrder,orderImg,orderID) VALUES ('". $fileNm2['filename'] ."','0','". $uploadfile2 ."','". $orderID ."')");
-        $sno2++;
-    }
-}
 if ($sourceLead) {
     mysqli_commit($conn);
     header("Location: orders.php?action=view&id=" . (int)$orderID);
@@ -367,24 +353,11 @@ header("location: orders.php?act=1");
             $sqlCondition2 = "orderImgNm='" . mysqli_real_escape_string($conn, $orderImgNm) . "',orderImg='" . $uploadfile2 . "',";
         }
 
-        $sqlCondition = "";
-        if (isset($_FILES["shippingDocImg"]["name"]) && !empty($_FILES["shippingDocImg"]["name"])) {
-            $imageName = $_FILES["shippingDocImg"]["name"];
-            if(isset($_POST['preImageName2']) && $_POST['preImageName2']!="" )
-                @unlink("../img/" . $_POST['preImageName2']);
-
-            $shippingDocImg = @pathinfo($imageName);
-            $strDtMix = @date("d").substr((string)microtime(), 2, 6);
-            $uploadfile = $strDtMix.".".pathinfo($imageName, PATHINFO_EXTENSION);
-            $shippingDocImgNm = $shippingDocImg['filename'];
-            move_uploaded_file($_FILES['shippingDocImg']['tmp_name'], "../img/" . $uploadfile);
-            $sqlCondition = "shippingDocImgNm='" . mysqli_real_escape_string($conn, $shippingDocImgNm) . "',shippingDocImg='" . $uploadfile . "',";
-        }
         $documentReceivedDateSql = !empty($_POST['documentReceivedDate']) ? "'" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['documentReceivedDate'])) . "'" : "NULL";
         $submittedStatusID = !empty($_POST['statusID']) ? (int)$_POST['statusID'] : 1;
         $submittedUnitPrice = (isset($_POST['unitPrice']) && trim((string)$_POST['unitPrice']) !== '' && is_numeric($_POST['unitPrice'])) ? (float)$_POST['unitPrice'] : 0;
         $submittedTotalAmt = (isset($_POST['totalAmt']) && trim((string)$_POST['totalAmt']) !== '' && is_numeric($_POST['totalAmt'])) ? (float)$_POST['totalAmt'] : 0;
-        mysqli_query($conn, "UPDATE orders SET ".$sqlCondition2.$sqlCondition."documentDate='" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['documentDate'])) . "',documentReceivedDate=" . $documentReceivedDateSql . ",lead_time='" . mysqli_real_escape_string($conn, (int)($_POST['lead_time'] ?? 0)) . "',expiryDate='" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['expiryDate'] ?? '')) . "',latestDateShipment='" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['latestDateShipment'] ?? '')) . "',billNo='" . mysqli_real_escape_string($conn, $_POST['billNo'] ?? '') . "',documentOrderNo='" . mysqli_real_escape_string($conn, $_POST['documentOrderNo'] ?? '') . "',invoiceNo='" . mysqli_real_escape_string($conn, $_POST['invoiceNo'] ?? '') . "',shippingDocInfo='" . mysqli_real_escape_string($conn, $_POST['shippingDocInfo'] ?? '') . "',statusID='" . $submittedStatusID . "',orderUOM='" . mysqli_real_escape_string($conn, $_POST['orderUOM'] ?? '') . "',vendorID='" . (int)$existingAssociations['vendorID'] . "',customerID='" . (int)$existingAssociations['customerID'] . "',productID='" . (int)$existingAssociations['productID'] . "',unitPrice='" . $submittedUnitPrice . "',quantity='" . mysqli_real_escape_string($conn, $_POST['quantity'] ?? '') . "',totalAmt='" . $submittedTotalAmt . "',orderOrigin='" . mysqli_real_escape_string($conn, $_POST['orderOrigin'] ?? '') . "',orderDelievery='" . mysqli_real_escape_string($conn, $_POST['orderDelievery'] ?? '') . "',orderPackaging='" . mysqli_real_escape_string($conn, $_POST['orderPackaging'] ?? '') . "',orderTransport='" . mysqli_real_escape_string($conn, $_POST['orderTransport'] ?? '') . "',dta='" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['dta'] ?? '')) . "',eta='" . mysqli_real_escape_string($conn, (trim((string)($_POST['eta'] ?? '')) === '' && $submittedStatusID === 1 ? '' : sqlDtFormat($_POST['eta'] ?? ''))) . "',newETA='" . mysqli_real_escape_string($conn, (trim((string)($_POST['newETA'] ?? '')) === '' && $submittedStatusID === 1 ? '' : sqlDtFormat($_POST['newETA'] ?? ''))) . "',paymentTerms='" . mysqli_real_escape_string($conn, $_POST['paymentTerms'] ?? '') . "',
+        mysqli_query($conn, "UPDATE orders SET ".$sqlCondition2."documentDate='" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['documentDate'])) . "',documentReceivedDate=" . $documentReceivedDateSql . ",lead_time='" . mysqli_real_escape_string($conn, (int)($_POST['lead_time'] ?? 0)) . "',expiryDate='" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['expiryDate'] ?? '')) . "',latestDateShipment='" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['latestDateShipment'] ?? '')) . "',billNo='" . mysqli_real_escape_string($conn, $_POST['billNo'] ?? '') . "',documentOrderNo='" . mysqli_real_escape_string($conn, $_POST['documentOrderNo'] ?? '') . "',invoiceNo='" . mysqli_real_escape_string($conn, $_POST['invoiceNo'] ?? '') . "',shippingDocInfo='" . mysqli_real_escape_string($conn, $_POST['shippingDocInfo'] ?? '') . "',statusID='" . $submittedStatusID . "',orderUOM='" . mysqli_real_escape_string($conn, $_POST['orderUOM'] ?? '') . "',vendorID='" . (int)$existingAssociations['vendorID'] . "',customerID='" . (int)$existingAssociations['customerID'] . "',productID='" . (int)$existingAssociations['productID'] . "',unitPrice='" . $submittedUnitPrice . "',quantity='" . mysqli_real_escape_string($conn, $_POST['quantity'] ?? '') . "',totalAmt='" . $submittedTotalAmt . "',orderOrigin='" . mysqli_real_escape_string($conn, $_POST['orderOrigin'] ?? '') . "',orderDelievery='" . mysqli_real_escape_string($conn, $_POST['orderDelievery'] ?? '') . "',orderPackaging='" . mysqli_real_escape_string($conn, $_POST['orderPackaging'] ?? '') . "',orderTransport='" . mysqli_real_escape_string($conn, $_POST['orderTransport'] ?? '') . "',dta='" . mysqli_real_escape_string($conn, sqlDtFormat($_POST['dta'] ?? '')) . "',eta='" . mysqli_real_escape_string($conn, (trim((string)($_POST['eta'] ?? '')) === '' && $submittedStatusID === 1 ? '' : sqlDtFormat($_POST['eta'] ?? ''))) . "',newETA='" . mysqli_real_escape_string($conn, (trim((string)($_POST['newETA'] ?? '')) === '' && $submittedStatusID === 1 ? '' : sqlDtFormat($_POST['newETA'] ?? ''))) . "',paymentTerms='" . mysqli_real_escape_string($conn, $_POST['paymentTerms'] ?? '') . "',
 bankInfo='" . mysqli_real_escape_string($conn, $_POST['bankInfo']) . "',termCondition='" . mysqli_real_escape_string($conn, $_POST['termCondition']) . "',settlementSupplier='" . mysqli_real_escape_string($conn, $_POST['settlementSupplier']) . "',settlementApplicant='" . mysqli_real_escape_string($conn, $_POST['settlementApplicant']) . "',settlementIDs='" . mysqli_real_escape_string($conn, @implode(",", (is_array($_POST['settlementIDs'] ?? null) ? $_POST['settlementIDs'] : array()))) . "',settlementDetails='" . mysqli_real_escape_string($conn, $_POST['settlementDetails'] ?? '') . "' WHERE id='" . $_POST['id'] . "'");
 
         saveOrderAgent($conn, $existingOrderID, $submittedAgent);
@@ -432,20 +405,6 @@ if(is_array($imagesName)){
     }
 }
 
-$imagesName2 = isset($_FILES["shippingDocImgs"]["name"]) ? $_FILES["shippingDocImgs"]["name"] : null;
-if(is_array($imagesName2)){
-    $sno2 = 0;
-    foreach($imagesName2 as $imgsVal2){
-        if (!empty($imgsVal2)) {
-            $fileNm2 = @pathinfo($imagesName2[$sno2]);
-            $strDtMix2 = @date("d").substr((string)microtime(), 2, 6);
-            $uploadfile2 = $strDtMix2.".".pathinfo($imagesName2[$sno2], PATHINFO_EXTENSION);
-            move_uploaded_file($_FILES['shippingDocImgs']['tmp_name'][$sno2], "../img/" . $uploadfile2);
-            mysqli_query($conn,"INSERT INTO order_images (fileName,isOrder,orderImg,orderID) VALUES ('". $fileNm2['filename'] ."','0','". $uploadfile2 ."','". $orderID ."')");
-        }
-        $sno2++;
-    }
-}
 @header("location: orders.php?action=view&id=".$orderID);
 }
 }
@@ -475,15 +434,19 @@ if(isset($_GET['act']) && $_GET['act'] == "imgDelete3"){
 }
 if(isset($_GET['act']) && $_GET['act'] == "delDate"){
     $dateFields = array('dta','eta','newETA','documentDate','documentReceivedDate','expiryDate','latestDateShipment');
-    if (isset($_GET['field']) && in_array($_GET['field'], $dateFields)) {
-        if ($_GET['field'] == 'documentReceivedDate') {
-            mysqli_query($conn,"UPDATE orders SET documentReceivedDate=NULL WHERE id='" . $_GET['id'] . "'");
-        } else {
-            $emptyDate = in_array($_GET['field'], array('dta','eta','newETA')) ? '--' : '0000-00-00';
-            mysqli_query($conn,"UPDATE orders SET ".$_GET['field']." =>'" . $emptyDate . "' WHERE id='" . $_GET['id'] . "'");
+    $field = $_GET['field'] ?? '';
+    $orderID = (int)($_GET['id'] ?? 0);
+    if ($orderID > 0 && in_array($field, $dateFields, true)) {
+        $emptyDateSql = "''";
+        if ($field === 'documentReceivedDate') {
+            $emptyDateSql = 'NULL';
+        } elseif (in_array($field, array('dta','eta','newETA'), true)) {
+            $emptyDateSql = "'--'";
         }
+        mysqli_query($conn, "UPDATE orders SET `$field`=$emptyDateSql WHERE id=$orderID");
     }
-    header("Location: orders.php?action=edit&id=" . $_GET['id'] . "&act=1");
+    header("Location: orders.php?action=edit&id=" . $orderID);
+    exit;
 }
 $agentID = 0;
 $agentCommission = "0.00";
@@ -577,7 +540,7 @@ function copyOrderFileUrl(button) {
 <?php
 
 if(isset($_GET['action']) && $_GET['action'] == "view"){
-    $sqlEdit = mysqli_query($conn,"SELECT * FROM orders WHERE id='" . $_GET['id'] . "'");
+    $sqlEdit = mysqli_query($conn, "SELECT orders.*, (dhlAlertRemindAt > NOW()) AS dhlAlertSnoozePending FROM orders WHERE id=" . (int)$_GET['id']);
     $rowsEdit = mysqli_fetch_assoc($sqlEdit);
     extract($rowsEdit);
     $orderNotes = array();
@@ -594,7 +557,6 @@ if(isset($_GET['action']) && $_GET['action'] == "view"){
     $dhlAlertDays = 0;
     $dhlAlertEta = '';
     $dhlAlertState = isset($dhlAlertState) ? $dhlAlertState : '';
-    $dhlAlertRemindAt = isset($dhlAlertRemindAt) ? $dhlAlertRemindAt : '';
     if (empty(trim((string)$shippingDocInfo)) && !empty($eta) && $eta !== '--' && $eta !== '0000-00-00') {
         $etaTimestamp = strtotime($eta);
         if ($etaTimestamp !== false) {
@@ -602,9 +564,10 @@ if(isset($_GET['action']) && $_GET['action'] == "view"){
             $etaDate = new DateTime(date('Y-m-d', $etaTimestamp));
             $dhlAlertDays = (int)$today->diff($etaDate)->format('%r%a');
             $dhlAlertEta = date('d M Y', $etaTimestamp);
-            $dhlAlertVisible = $dhlAlertDays >= 0 && $dhlAlertDays <= 15
+            $snoozed = $dhlAlertState === 'snoozed';
+            $dhlAlertVisible = (($dhlAlertDays >= 0 && $dhlAlertDays <= 15) || ($snoozed && $dhlAlertDays < 0))
                 && !in_array($dhlAlertState, array('ignored', 'task_created'), true)
-                && ($dhlAlertState !== 'snoozed' || empty($dhlAlertRemindAt) || strtotime($dhlAlertRemindAt) <= time());
+                && (!$snoozed || !$dhlAlertSnoozePending);
         }
     }
 ?>
@@ -660,11 +623,10 @@ if(isset($_GET['action']) && $_GET['action'] == "view"){
 </header>
 <div class="panel-body viewFrm">
 <?php if (!empty($_GET['deleteError'])): ?><div class="alert alert-danger"><?=htmlspecialchars((string)$_GET['deleteError'], ENT_QUOTES, 'UTF-8')?></div><?php endif; ?>
-<form class="form-horizontal form-bordered" method="post" enctype="multipart/form-data">
 <?php if ($dhlAlertVisible): ?>
-<div class="alert alert-warning" style="margin-bottom:20px;">
+<form method="post" action="orders.php?action=view&amp;id=<?=rawurlencode((string)$orderUUID)?>" class="alert alert-warning" style="margin-bottom:20px;">
     <strong>DHL number required.</strong>
-    ETA is <?=htmlspecialchars($dhlAlertEta, ENT_QUOTES, 'UTF-8')?><?=($dhlAlertDays === 0) ? ' today' : ' in ' . $dhlAlertDays . ' day' . ($dhlAlertDays == 1 ? '' : 's')?>.
+    ETA <?=$dhlAlertDays < 0 ? 'was' : 'is'?> <?=htmlspecialchars($dhlAlertEta, ENT_QUOTES, 'UTF-8')?><?=$dhlAlertDays === 0 ? ' today' : ''?>.
     Please add the DHL/shipping number to this order.
     <input type="hidden" name="dhlAlertOrderID" value="<?= (int)$id ?>">
     <div style="margin-top:10px;">
@@ -672,8 +634,9 @@ if(isset($_GET['action']) && $_GET['action'] == "view"){
         <button type="submit" name="dhlAlertAction" value="create_task" class="btn btn-danger btn-sm">Create Task</button>
         <button type="submit" name="dhlAlertAction" value="remind" class="btn btn-info btn-sm">Remind Me Tomorrow</button>
     </div>
-</div>
+</form>
 <?php endif; ?>
+<div class="form-horizontal form-bordered">
 <?php
 if($statusID=='8'){
     $msgTxt="";
@@ -1137,7 +1100,7 @@ echo "<tr>
 <button type="button" onclick="window.location.href='<?=$siteUrl;?>orders.php'" class="btn btn-default">Back</button>
 </div>
 </div>
-</form>
+</div>
 </div>
 </section>
 </div>
@@ -1154,8 +1117,6 @@ echo "<tr>
 <script type="text/javascript">
 function createGridDocs(tid){ var objTable = document.getElementById(tid); var tablerows=parseInt(objTable.rows.length); var objTableRow = objTable.insertRow(tablerows); var tabrow = tablerows; var i = tablerows; objTableRow.id = "row_c_"+i; var objTableRowCell0 = objTableRow.insertCell(0); objTableRowCell0.innerHTML="<input type='file' name='orderImgs[]' id='class_"+i+"' />"; var objTableRowCell1 = objTableRow.insertCell(1); objTableRowCell1.innerHTML="<a href='#class_"+i+"' onclick='removeRow1(this)' class='btn btn-default' title='Delete'>Delete</a> "; }
 function removeRow1(src){ var i=src.parentNode.parentNode.rowIndex; var objTable = document.getElementById('table_exend'); var objTableRows = parseInt(objTable.rows.length); var objLastRow; document.getElementById("table_exend").deleteRow(i); }
-function createGridDocs2(tid){ var objTable = document.getElementById(tid); var tablerows=parseInt(objTable.rows.length); var objTableRow = objTable.insertRow(tablerows); var tabrow = tablerows; var i = tablerows; objTableRow.id = "row_c_"+i; var objTableRowCell0 = objTableRow.insertCell(0); objTableRowCell0.innerHTML="<input type='file' name='shippingDocImgs[]' id='class2_"+i+"' />"; var objTableRowCell1 = objTableRow.insertCell(1); objTableRowCell1.innerHTML="<a href='#class2_"+i+"' onclick='removeRow12(this)' class='btn btn-default' title='Delete'>Delete</a> "; }
-function removeRow12(src){ var i=src.parentNode.parentNode.rowIndex; var objTable = document.getElementById('table_exend2'); var objTableRows = parseInt(objTable.rows.length); var objLastRow; document.getElementById("table_exend2").deleteRow(i); }
 </script>
 <link rel="stylesheet" href="<?=$siteUrl?>assets/bootstrap-select.css">
 <script src="<?=$siteUrl?>assets/bootstrap-select.js"></script>
@@ -1166,8 +1127,6 @@ $(".eta").datepicker({todayHighlight:true,autoclose:true});
 $(".newETA").datepicker({todayHighlight:true,autoclose:true});
 $(".documentDate").datepicker({todayHighlight:true,autoclose:true});
 $(".documentReceivedDate").datepicker({todayHighlight:true,autoclose:true});
-$(".expiryDate").datepicker({todayHighlight:true,autoclose:true});
-$(".latestDateShipment").datepicker({todayHighlight:true,autoclose:true});
 function loadVendorProducts(vendorID){
     var productSelect = $("#productID");
     if(!vendorID){
@@ -1227,7 +1186,9 @@ updatePartyNotes();
 var orderStatus = $('#orderStatus');
 function updateLeadFields() {
     var isLead = orderStatus.val() === '1';
-    $('[data-hide-for-lead]').prop('hidden', isLead);
+    var isEdit = <?=json_encode($action === 'update')?>;
+    $('#orderEtaField, #orderNewEtaField').prop('hidden', isLead && !isEdit);
+    $('#orderSettlementFields').prop('hidden', isLead);
 }
 orderStatus.on('change', updateLeadFields);
 updateLeadFields();
@@ -1364,6 +1325,29 @@ while($rowsStus = mysqli_fetch_assoc($sqlStus)){
 </select>
 </div></div>
 <div class="form-group">
+<div class="col-md-4">
+<label class="col-md-6 control-label" for="inputDefault">Document Date</label>
+<div class="col-md-6">
+<input type="text" class="form-control documentDate" readonly="readonly" data-date-format="dd-mm-yyyy" name="documentDate" value="<?=!in_array($documentDate, array('', '--', '0000-00-00'), true) ? viewDateFormat($documentDate) : ''?>" id="editDocumentDate">
+<?=(isset($documentDate) && $documentDate!="--")?'<a title="Remove this date" onclick="return confirm(\'Are you sure you want to remove?\');" href="orders.php?action=edit&id='.$id.'&act=delDate&field=documentDate"><i class="fa fa-times delIcon"></i> Remove</a>':'';?>
+</div>
+</div>
+<div class="col-md-4">
+<label class="col-md-4 control-label" for="editExpiryDate">Expiry Date</label>
+<div class="col-md-8">
+<input type="date" class="form-control" name="expiryDate" value="<?=htmlspecialchars((string)$expiryDate, ENT_QUOTES, 'UTF-8')?>" id="editExpiryDate">
+<?=(isset($expiryDate) && $expiryDate!="--")?'<a title="Remove this date" onclick="return confirm(\'Are you sure you want to remove?\');" href="orders.php?action=edit&id='.$id.'&act=delDate&field=expiryDate"><i class="fa fa-times delIcon"></i> Remove</a>':'';?>
+</div>
+</div>
+<div class="col-md-4">
+<label class="col-md-4 control-label" for="editLatestShipmentDate">Latest Date Shipment</label>
+<div class="col-md-8">
+<input type="date" class="form-control" name="latestDateShipment" value="<?=htmlspecialchars((string)$latestDateShipment, ENT_QUOTES, 'UTF-8')?>" id="editLatestShipmentDate">
+<?=(isset($latestDateShipment) && $latestDateShipment!="--")?'<a title="Remove this date" onclick="return confirm(\'Are you sure you want to remove?\');" href="orders.php?action=edit&id='.$id.'&act=delDate&field=latestDateShipment"><i class="fa fa-times delIcon"></i> Remove</a>':'';?>
+</div>
+</div>
+</div>
+<div class="form-group">
 <div class="col-md-6">
 <label class="col-md-4 control-label" for="inputDefault">Unit Price</label>
 <div class="col-md-8">
@@ -1427,14 +1411,14 @@ while($rowsStus = mysqli_fetch_assoc($sqlStus)){
 <?=(isset($dta) && $dta!="--")?'<a title="Remove this date" onclick="return confirm(\'Are you sure you want to remove?\');" href="orders.php?action=edit&id='.$id.'&act=delDate&field=dta"><i class="fa fa-times delIcon"></i> Remove</a>':'';?>
 </div>
 </div>
-<div class="col-md-4" data-hide-for-lead>
+<div class="col-md-4" id="orderEtaField">
 <label class="col-md-4 control-label" for="inputDefault">ETA</label>
 <div class="col-md-8">
 <input type="text" class="form-control eta" readonly="readonly" data-date-format="dd-mm-yyyy" name="eta" value="<?=($eta!="")?viewDateFormat($eta):''?>" id="inputDefault" >
 <?=(isset($eta) && $eta!="--")?'<a title="Remove this date" onclick="return confirm(\'Are you sure you want to remove?\');" href="orders.php?action=edit&id='.$id.'&act=delDate&field=eta"><i class="fa fa-times delIcon"></i> Remove</a>':'';?>
 </div>
 </div>
-<div class="col-md-4" data-hide-for-lead>
+<div class="col-md-4" id="orderNewEtaField">
 <label class="col-md-4 control-label" for="inputDefault">New ETA</label>
 <div class="col-md-8">
 <input type="text" class="form-control newETA" readonly="readonly" data-date-format="dd-mm-yyyy" name="newETA" value="<?=($newETA!="")?viewDateFormat($newETA):''?>" id="inputDefault" >
@@ -1497,29 +1481,6 @@ if($orderImg==""){  echo '<input type="file" class="form-control" name="orderImg
 </div>
 <div class="form-group">
 <div class="col-md-4">
-<label class="col-md-6 control-label" for="inputDefault">Document Date</label>
-<div class="col-md-6">
-<input type="text" class="form-control documentDate" readonly="readonly" data-date-format="dd-mm-yyyy" name="documentDate" value="<?=!in_array($documentDate, array('', '--', '0000-00-00'), true) ? viewDateFormat($documentDate) : ''?>" id="editDocumentDate">
-<?=(isset($documentDate) && $documentDate!="--")?'<a title="Remove this date" onclick="return confirm(\'Are you sure you want to remove?\');" href="orders.php?action=edit&id='.$id.'&act=delDate&field=documentDate"><i class="fa fa-times delIcon"></i> Remove</a>':'';?>
-</div>
-</div>
-<div class="col-md-4">
-<label class="col-md-4 control-label" for="editExpiryDate">Expiry Date</label>
-<div class="col-md-8">
-<input type="text" class="form-control expiryDate" readonly="readonly" data-date-format="dd-mm-yyyy" name="expiryDate" value="<?=!in_array($expiryDate, array('', '--', '0000-00-00'), true) ? viewDateFormat($expiryDate) : ''?>" id="editExpiryDate">
-<?=(isset($expiryDate) && $expiryDate!="--")?'<a title="Remove this date" onclick="return confirm(\'Are you sure you want to remove?\');" href="orders.php?action=edit&id='.$id.'&act=delDate&field=expiryDate"><i class="fa fa-times delIcon"></i> Remove</a>':'';?>
-</div>
-</div>
-<div class="col-md-4">
-<label class="col-md-4 control-label" for="editLatestShipmentDate">Latest Date Shipment</label>
-<div class="col-md-8">
-<input type="text" class="form-control latestDateShipment" readonly="readonly" data-date-format="dd-mm-yyyy" name="latestDateShipment" value="<?=!in_array($latestDateShipment, array('', '--', '0000-00-00'), true) ? viewDateFormat($latestDateShipment) : ''?>" id="editLatestShipmentDate">
-<?=(isset($latestDateShipment) && $latestDateShipment!="--")?'<a title="Remove this date" onclick="return confirm(\'Are you sure you want to remove?\');" href="orders.php?action=edit&id='.$id.'&act=delDate&field=latestDateShipment"><i class="fa fa-times delIcon"></i> Remove</a>':'';?>
-</div>
-</div>
-</div>
-<div class="form-group">
-<div class="col-md-4">
 <label class="col-md-6 control-label" for="inputDefault">Document Received</label>
 <div class="col-md-6">
 <input type="text" class="form-control documentReceivedDate" readonly="readonly" data-date-format="dd-mm-yyyy" name="documentReceivedDate" value="<?=($documentReceivedDate!="")?viewDateFormat($documentReceivedDate):''?>" id="inputDefault" >
@@ -1567,52 +1528,6 @@ echo ($shipmentPlanDate!="")?viewDateFormat($shipmentPlanDate):'';
 <input type="text" class="form-control" name="shippingDocInfo" value="<?=$shippingDocInfo?>" id="inputDefault" >
 </div>
 </div>
-<div class="form-group order-documents-group">
-<label class="col-md-2 control-label" for="inputHelpText">Shipping Docs</label>
-<div class="col-md-9">
-<table class="table table-bordered table-striped table-condensed mb-none">
-<thead>
-<tr>
-<th width="5%">SNo</th>
-<th width="45%">Documents</th>
-<th width="30%">Action</th>
-</tr>
-</thead>
-<tbody>
-<?php
-$sno=1;
-if ($action == 'update') {
-    if($shippingDocImg!=""){
-    $copyFileUrlButton = ordersCopyFileUrlButton($shippingDocImg);
-    echo '<tr>
-    <td>&nbsp; '.$sno.'</td>
-    <td><a href="'.$siteUrlMain."img/" . $shippingDocImg.'" target="_blank" >'.(($shippingDocImgNm)?$shippingDocImgNm:$shippingDocImg).'</a></td>
-    <td><span class="order-file-actions"><a class="order-file-delete" title="Delete this image" onclick="return confirm(\'Are you sure you want to delete?\');" href="orders.php?action=edit&id='.$id.'&act=imgDelete2&imgID='.$shippingDocImg.'"><i class="fa fa-times delIcon"></i> Delete</a> '.$copyFileUrlButton.'</span></td>
-    </tr>';
-    }
-    $sqlImg2 = mysqli_query($conn,"SELECT * FROM order_images WHERE isOrder='0' AND orderID='" . $id . "'");
-    $numRowImgs2 = mysqli_num_rows($sqlImg2);
-    if($numRowImgs2>0){
-        while($rowImg2 = mysqli_fetch_assoc($sqlImg2)){
-            $sno++;
-            $copyFileUrlButton = ordersCopyFileUrlButton($rowImg2['orderImg']);
-            echo '<tr>
-<td>&nbsp; '.$sno.'</td>
-<td><a href="'.$siteUrlMain."img/" . $rowImg2['orderImg'].'" target="_blank" >'.(($rowImg2['fileName'])?$rowImg2['fileName']:$rowImg2['orderImg']).'</a></td>
-<td><span class="order-file-actions"><a class="order-file-delete" title="Delete this image" onclick="return confirm(\'Are you sure you want to delete?\');" href="orders.php?action=edit&id='.$id.'&act=imgDelete&imgID='.$rowImg2['id'].'"><i class="fa fa-times delIcon"></i> Delete</a> '.$copyFileUrlButton.'</span></td>
-</tr>';
-        }
-    }
-}
-?>
-</tbody>
-</table>
-<?php if($shippingDocImg==""){ echo '<input type="file" class="form-control" name="shippingDocImg"  /><br />'; }?>
-<a href="javascript:void(0)" name="lnk" id="lnk" class="btn btn-default" onClick="createGridDocs2('table_exend2');">Add More Images</a>
-<table id="table_exend2" border="1px" cellpadding="0">
-</table>
-</div>
-</div>
 
 <div class="form-group">
 <label class="col-md-2 control-label" for="inputDefault">Bank Information</label>
@@ -1626,7 +1541,7 @@ if ($action == 'update') {
 <textarea class="summernote" id="termCondition" name="termCondition" data-plugin-summernote data-plugin-options='{ "height": 100, "codemirror": { "theme": "ambiance" } }'><?php echo htmlspecialchars($termCondition); ?></textarea>
 </div>
 </div>
-<div data-hide-for-lead>
+<div id="orderSettlementFields">
 <div class="form-group">
 <label class="col-md-2 control-label" for="inputDefault">&nbsp;</label>
 <div class="col-md-9"><b>Settlement</b></div>

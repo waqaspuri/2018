@@ -1357,7 +1357,7 @@ if(!empty($vendorID)){
 $sqlStus = mysqli_query($conn,"SELECT id,status FROM status ORDER BY id ASC");
 while($rowsStus = mysqli_fetch_assoc($sqlStus)){
     if ($sourceLead && in_array((int)$rowsStus['id'], array(1, 4), true)) continue;
-    $statusLabel = (int)$rowsStus['id'] === 1 ? 'Lead issue proforma invoice' : $rowsStus['status'];
+    $statusLabel = (int)$rowsStus['id'] === 1 ? 'Lead' : $rowsStus['status'];
     echo '<option value="'.(int)$rowsStus['id'].'" '.((int)$rowsStus['id']===((int)$statusID ?: 1)?'selected="selected"':'').'>'.htmlspecialchars($statusLabel, ENT_QUOTES, 'UTF-8').'</option>';
 }
 ?>
@@ -1499,21 +1499,21 @@ if($orderImg==""){  echo '<input type="file" class="form-control" name="orderImg
 <div class="col-md-4">
 <label class="col-md-6 control-label" for="inputDefault">Document Date</label>
 <div class="col-md-6">
-<input type="text" class="form-control documentDate" readonly="readonly" data-date-format="dd-mm-yyyy" name="documentDate" value="<?=($documentDate!="")?viewDateFormat($documentDate):''?>" id="inputDefault" >
+<input type="text" class="form-control documentDate" readonly="readonly" data-date-format="dd-mm-yyyy" name="documentDate" value="<?=!in_array($documentDate, array('', '--', '0000-00-00'), true) ? viewDateFormat($documentDate) : ''?>" id="editDocumentDate">
 <?=(isset($documentDate) && $documentDate!="--")?'<a title="Remove this date" onclick="return confirm(\'Are you sure you want to remove?\');" href="orders.php?action=edit&id='.$id.'&act=delDate&field=documentDate"><i class="fa fa-times delIcon"></i> Remove</a>':'';?>
 </div>
 </div>
 <div class="col-md-4">
-<label class="col-md-4 control-label" for="inputDefault">Expiry Date</label>
+<label class="col-md-4 control-label" for="editExpiryDate">Expiry Date</label>
 <div class="col-md-8">
-<input type="text" class="form-control expiryDate" readonly="readonly" data-date-format="dd-mm-yyyy" name="expiryDate" value="<?=($expiryDate!="")?viewDateFormat($expiryDate):''?>" id="inputDefault" >
+<input type="text" class="form-control expiryDate" readonly="readonly" data-date-format="dd-mm-yyyy" name="expiryDate" value="<?=!in_array($expiryDate, array('', '--', '0000-00-00'), true) ? viewDateFormat($expiryDate) : ''?>" id="editExpiryDate">
 <?=(isset($expiryDate) && $expiryDate!="--")?'<a title="Remove this date" onclick="return confirm(\'Are you sure you want to remove?\');" href="orders.php?action=edit&id='.$id.'&act=delDate&field=expiryDate"><i class="fa fa-times delIcon"></i> Remove</a>':'';?>
 </div>
 </div>
 <div class="col-md-4">
-<label class="col-md-4 control-label" for="inputDefault">Latest Date Shipment</label>
+<label class="col-md-4 control-label" for="editLatestShipmentDate">Latest Date Shipment</label>
 <div class="col-md-8">
-<input type="text" class="form-control latestDateShipment" readonly="readonly" data-date-format="dd-mm-yyyy" name="latestDateShipment" value="<?=($latestDateShipment!="")?viewDateFormat($latestDateShipment):''?>" id="inputDefault" >
+<input type="text" class="form-control latestDateShipment" readonly="readonly" data-date-format="dd-mm-yyyy" name="latestDateShipment" value="<?=!in_array($latestDateShipment, array('', '--', '0000-00-00'), true) ? viewDateFormat($latestDateShipment) : ''?>" id="editLatestShipmentDate">
 <?=(isset($latestDateShipment) && $latestDateShipment!="--")?'<a title="Remove this date" onclick="return confirm(\'Are you sure you want to remove?\');" href="orders.php?action=edit&id='.$id.'&act=delDate&field=latestDateShipment"><i class="fa fa-times delIcon"></i> Remove</a>':'';?>
 </div>
 </div>

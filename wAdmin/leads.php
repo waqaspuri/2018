@@ -63,7 +63,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             'shippingDocImgNm' => '', 'shippingDocImg' => '', 'shippingDocInfo' => '', 'bankInfo' => '',
             'termCondition' => '', 'settlementSupplier' => '', 'settlementApplicant' => '', 'settlementIDs' => '',
             'statusID' => 1, 'leadStage' => $initialStage, 'leadArchived' => 0, 'leadNextFollowUp' => $validDate,
-            'documentDate' => date('Y-m-d'), 'expiryDate' => '', 'latestDateShipment' => '', 'billNo' => '',
+            'documentDate' => '', 'expiryDate' => '', 'latestDateShipment' => '', 'billNo' => '',
             'documentOrderNo' => $reference, 'createdDate' => currDateTimeGmt()
         );
         $assignments = array();

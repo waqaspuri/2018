@@ -952,15 +952,33 @@ if (!empty($_GET['notificationReport'])) {
 echo '<div class="alert alert-warning"><button type="button" class="close" data-dismiss="alert" aria-hidden="true">x</button><strong>Notification attempt summary</strong>'.taskNotificationAttemptSummaryHtml($_GET['notificationReport']).'</div>';
 }
 ?>
-<div class="row">
-<div class="col-lg-12">
-<section class="panel">
-<header class="panel-heading">
-<div class="panel-actions"><?php if ($viewWhatsAppWarning): ?> <span class="label label-warning" title="<?=htmlspecialchars($viewWhatsAppWarningText, ENT_QUOTES, 'UTF-8');?>">WhatsApp payload <?=$viewWhatsAppPayloadCount;?>/<?=$viewWhatsAppVariableCount;?></span> &nbsp;<?php endif; ?><a href="<?=$siteUrl;?>tasks.php?action=edit&id=<?=$rowsEdit['id'];?>"><b>Edit</b></a> | <a title="Requeue task as a draft with empty dates" href="<?=$siteUrl;?>tasks.php?action=requeue&amp;id=<?=(int)$rowsEdit['id'];?>" onclick="return confirm('Create a new draft copy of this task with empty dates?');"><b>Requeue</b></a> | <a href="<?=$siteUrl;?>tasks.php"><b>Back</b></a> </div>
-<h2 class="panel-title">View Tasks</h2>
+<style>
+.task-view { color:#334155; }
+.task-view-heading { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px; }
+.task-view-heading h2 { margin:4px 0 0; color:#1e293b; font-size:22px; font-weight:600; overflow-wrap:anywhere; }
+.task-view-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.task-view .btn { border-radius:7px; }
+.task-view .btn-primary { background:#2563eb; border-color:#2563eb; }
+.task-view-card { margin-bottom:16px; padding:16px 20px; background:#fff; border:1px solid #dfe5ed; border-radius:12px; box-shadow:0 2px 6px rgba(15,23,42,.035); }
+.task-view-card h3 { margin:0 0 12px; padding-bottom:12px; border-bottom:1px solid #edf1f5; font-size:16px; font-weight:600; color:#1e293b; }
+.task-view-card .form-group { margin-bottom:10px; overflow-wrap:anywhere; }
+.task-view-card .form-group:last-child { margin-bottom:0; }
+.task-view-card .control-label { color:#64748b; }
+.task-view-card .task-view-channels { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:8px; }
+</style>
+<section class="task-view">
+<header class="task-view-heading">
+<div><small class="text-muted">Task #<?=(int)$id?> · <?=((int)$isDraft === 1) ? 'Draft' : 'Send'?></small>
+<h2><?=agentEscape(trim((string)$subject) ?: 'Untitled task')?></h2></div>
+<div class="task-view-actions">
+<?php if ($viewWhatsAppWarning): ?><span class="label label-warning" title="<?=agentEscape($viewWhatsAppWarningText)?>">WhatsApp payload <?=$viewWhatsAppPayloadCount?>/<?=$viewWhatsAppVariableCount?></span><?php endif; ?>
+<a class="btn btn-default btn-sm" href="<?=$siteUrl?>tasks.php">Back to tasks</a>
+<a class="btn btn-default btn-sm" href="<?=$siteUrl?>tasks.php?action=requeue&amp;id=<?=(int)$id?>" onclick="return confirm('Create a new draft copy of this task with empty dates?');">Requeue</a>
+<a class="btn btn-primary btn-sm" href="<?=$siteUrl?>tasks.php?action=edit&amp;id=<?=(int)$id?>">Edit task</a>
+</div>
 </header>
-<div class="panel-body viewFrm">
-<form class="form-horizontal form-bordered" method="post" enctype="multipart/form-data">
+<section class="task-view-card form-horizontal">
+<h3>Order and schedule</h3>
 <div class="form-group">
 <label class="col-md-2 control-label" for="inputDefault">Order *</label>
 <div class="col-md-9">
@@ -978,10 +996,6 @@ echo 'Price request (no linked order)<br /><b>Vendor -</b> '.companyName($assign
 <label class="col-md-2 control-label" for="inputDefault">Current Status *</label>
 <div class="col-md-9 selectSrch"><?=($rowsOrdr ? statusNm($rowsOrdr['statusID']) : 'Price request');?>
 </div></div>
-<div class="form-group">
-<label class="col-md-2 control-label" for="inputDefault">Subject</label>
-<div class="col-md-9"><?=$subject?> <?=($isSecondReminder==1)?'<span class="label label-danger">Repeat</span>':'';?></div>
-</div>
 <div class="form-group">
 <label class="col-md-2 control-label" for="inputDefault">Due Date</label>
 <div class="col-md-9"><?=($dueDate!="" && $dueDate!="0000-00-00" && $dueDate!="1970-01-01")?viewDateFormat($dueDate):''?></div>
@@ -1011,12 +1025,9 @@ echo agentEscape(implode(', ', $assignedNames));
 </div></div>
 <div class="form-group">
 <label class="col-md-2 control-label" for="inputDefault">Repeat</label>
-<div class="col-md-5"><div class="paddingTxt">
-<input type="checkbox" name="isSecondReminder" value="1" <?=($isSecondReminder==1)?'checked="checked"':'';?> id="inputDefault" disabled > If Yes, second reminder will be active.</div>
+<div class="col-md-9"><?=((int)$isSecondReminder === 1) ? 'Enabled' : 'Off'?></div>
 </div>
-<label class="col-md-2 control-label">Status</label>
-<div class="col-md-2"><div class="paddingTxt"><span class="label <?=((int)$isDraft === 1) ? 'label-warning' : 'label-success';?>"><?=((int)$isDraft === 1) ? 'Draft' : 'Send';?></span></div></div>
-</div>
+</section>
 
 <?php
 
@@ -1091,8 +1102,10 @@ $taskSMS = str_replace($search,$replace,$taskSMS);
 
 
 
+<section class="task-view-card form-horizontal">
+<h3>Messages and attachments</h3>
 <div class="form-group">
-<label class="col-md-2 control-label" for="inputDefault">Message</label>
+<label class="col-md-2 control-label">Email</label>
 <div class="col-md-9"><?=(($taskMessageID)?'<b>Template Subject :-  '.sendTemplateNm($taskMessageID).'</b> <br />':'').$taskMessage?></div>
 </div>
 <div class="form-group">
@@ -1109,15 +1122,20 @@ $taskSMS = str_replace($search,$replace,$taskSMS);
 <div class="col-md-9"><?php foreach ($taskFiles as $taskFile): ?><div><a href="<?=$siteUrlMain?>img/<?=rawurlencode($taskFile['storedFile'])?>" target="_blank"><?=htmlspecialchars($taskFile['fileName'] ? $taskFile['fileName'] : $taskFile['storedFile'])?></a></div><?php endforeach; ?></div>
 </div>
 <?php endif; ?>
+</section>
+<section class="task-view-card form-horizontal">
+<h3>Delivery</h3>
 <div class="form-group">
 <label class="col-md-2 control-label" for="inputDefault">Send By</label>
 <div class="col-md-9">
-<div class="paddingTxt"><?php $sendByAry = explode(",",$sendBy); ?>
-<input type="checkbox" name="sendBy[]" value="mail" <?=(in_array('mail',$sendByAry)?'checked="checked"':'');?> > Mail &nbsp;
-<input type="checkbox" name="sendBy[]" value="sms" <?=(in_array('sms',$sendByAry)?'checked="checked"':'');?> > SMS &nbsp;
-<input type="checkbox" name="sendBy[]" value="whatsapp" <?=(in_array('whatsapp',$sendByAry)?'checked="checked"':'');?> > WhatsApp &nbsp;
-<input type="checkbox" name="sendBy[]" value="immediate" <?=(in_array('immediate',$sendByAry)?'checked="checked"':'');?> > Immediate
-&nbsp;   &nbsp;
+<?php $sendByAry = explode(",", (string)$sendBy); ?>
+<div class="task-view-channels">
+<?php foreach (array('mail' => 'Email', 'sms' => 'SMS', 'whatsapp' => 'WhatsApp', 'immediate' => 'Immediate') as $channel => $label): ?>
+    <?php if (in_array($channel, $sendByAry, true)): ?><span class="label label-default"><?=$label?></span><?php endif; ?>
+<?php endforeach; ?>
+<?php if (!array_filter($sendByAry)): ?><span class="text-muted">No channels selected</span><?php endif; ?>
+</div>
+<div class="task-view-actions">
 <?php if (!(int)$isDraft && in_array('mail', $sendByAry, true)): ?><a onclick="return confirm('Are you sure you want send Email?');" class="btn btn-default" href="<?=$siteUrl;?>tasks.php?action=mail&id=<?=$id?>" title="Send Email Notification"><b>Mail</b></a>  &nbsp;<?php endif; ?>
 <?php if (!(int)$isDraft && in_array('sms', $sendByAry, true)): ?><a title="Send SMS Notification" onclick="return confirm('Are you sure you want send SMS?');" class="btn btn-default" href="<?=$siteUrl;?>tasks.php?action=SMS&id=<?=$id?>"><b>SMS</b></a><?php endif; ?>
 <?php if (in_array('whatsapp', $sendByAry, true)): ?>
@@ -1133,17 +1151,8 @@ $taskSMS = str_replace($search,$replace,$taskSMS);
 
 </div>
 </div>
-<div class="form-group">
-<label class="col-md-3 control-label" for="inputDisabled">&nbsp;</label>
-<div class="col-md-6">
-<button type="button" onclick="window.location.href='<?=$siteUrl;?>tasks.php'" class="btn btn-default">Back</button>
-</div>
-</div>
-</form>
-</div>
 </section>
-</div>
-</div>
+</section>
 </section>
 </div>
 </section>
@@ -1308,15 +1317,75 @@ $(".repeatDate").datepicker({todayHighlight:true,autoclose:true});
 </ol>
 <a >&nbsp;</a></div>
 </header>
-<div class="row">
-<div class="col-lg-12">
-<section class="panel">
-<header class="panel-heading">
-<div class="panel-actions"> <a href="<?=$siteUrl;?>tasks.php"><b>Back</b></a> </div>
-<h2 class="panel-title"><?=$hdTxt;?> Tasks</h2>
+<style>
+.task-editor { color:#334155; }
+.task-editor-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:16px; }
+.task-editor-heading h2 { margin:0; color:#1e293b; font-size:22px; font-weight:600; }
+.task-editor-card { margin:0 0 16px; padding:16px 20px; background:#fff; border:1px solid #dfe5ed; border-radius:12px; box-shadow:0 2px 6px rgba(15,23,42,.035); }
+.task-editor-card h3 { margin:0 0 16px; padding-bottom:12px; border-bottom:1px solid #edf1f5; font-size:16px; font-weight:600; color:#1e293b; }
+.task-editor .task-editor-card .form-group { margin-bottom:14px; }
+.task-editor .form-control, .task-editor .btn { border-radius:7px; }
+.admin-modern .task-editor .bootstrap-select > .dropdown-toggle {
+    background:#fff;
+    border:1px solid #cbd5e1;
+    border-radius:7px;
+    color:#334155;
+    box-shadow:none;
+}
+.task-editor .bootstrap-select > .dropdown-toggle:hover,
+.task-editor .bootstrap-select.open > .dropdown-toggle { background:#f8fafc; border-color:#93b9f4; }
+.task-editor .bootstrap-select > .dropdown-menu {
+    background:#fff;
+    border:1px solid #dfe5ed;
+    border-radius:8px;
+    box-shadow:0 4px 12px rgba(15,23,42,.08);
+    padding:4px 0;
+}
+.task-editor .bootstrap-select .bs-searchbox { padding:4px 7px; }
+.task-editor .bootstrap-select .bs-searchbox input { background:#fff; color:#334155; border:1px solid #cbd5e1; box-shadow:none; }
+.task-editor .bootstrap-select .bs-searchbox input:focus { border-color:#2563eb; outline:1px solid #2563eb; }
+.task-editor .bootstrap-select .dropdown-menu li > a { color:#334155; padding:5px 9px; }
+.task-editor .bootstrap-select .dropdown-menu li > a:hover,
+.task-editor .bootstrap-select .dropdown-menu li > a:focus,
+.task-editor .bootstrap-select .dropdown-menu li.selected > a { background:#eff6ff; color:#1d4ed8; }
+.task-editor .task-template-picker { display:grid; gap:10px; justify-items:start; min-width:0; margin-bottom:12px; }
+.task-editor .task-template-row { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); align-items:start; gap:12px 16px; margin-top:12px; }
+.task-editor .task-template-row .task-template-picker { gap:6px; margin-bottom:0; justify-items:stretch; }
+.task-editor .task-template-row .task-template-picker > label[for] { margin:0; font-size:12px; font-weight:600; line-height:1.4; }
+.task-editor .task-template-row .task-template-picker > .checkbox-inline,
+.task-editor .task-template-row .task-template-picker > small,
+.task-editor .task-template-row .task-template-picker > .checkbox-inline small { font-size:11px; font-weight:400; line-height:1.4; color:#64748b; }
+.task-editor .task-template-picker .bootstrap-select > .dropdown-toggle,
+.task-editor .task-template-picker .bootstrap-select .bs-searchbox input,
+.task-editor .task-template-picker .bootstrap-select .dropdown-menu li > a { font-size:12px; }
+@media(max-width:767px) { .task-editor .task-template-row { grid-template-columns:minmax(0,1fr); } }
+.task-editor .task-template-picker .bootstrap-select.form-control { display:block; height:auto; width:100%; min-width:0; max-width:100%; }
+.task-editor .task-template-picker .bootstrap-select .dropdown-toggle { display:block; }
+.task-editor .task-template-picker > .bootstrap-select > .dropdown-toggle { min-height:0; height:auto; padding:6px 28px 6px 10px; }
+.task-editor .task-template-picker .bootstrap-select .dropdown-toggle .caret { right:10px; }
+.task-editor .task-template-picker .bootstrap-select > .dropdown-menu { left:0; right:auto; width:100%; min-width:0; max-width:100%; padding:2px 0; }
+.task-editor .task-template-picker .bootstrap-select .dropdown-menu.inner { width:100%; max-width:100%; overflow-x:hidden; }
+.task-editor .task-template-picker .bs-searchbox { padding:3px 5px; }
+.task-editor .task-template-picker .bs-searchbox .form-control { height:28px; padding:3px 6px; }
+.task-editor .task-template-picker .bootstrap-select .dropdown-menu li a { padding:3px 8px; white-space:normal; overflow-wrap:anywhere; }
+.task-editor .task-template-picker .bootstrap-select .dropdown-menu li a span.text { display:inline; }
+.task-editor .task-template-picker .filter-option { text-overflow:ellipsis; }
+.task-editor .task-template-picker .checkbox-inline { display:block; margin:0; white-space:normal; line-height:1.5; }
+.task-editor .btn-primary { background:#2563eb; border-color:#2563eb; }
+.task-editor .btn-primary:hover { background:#1d4ed8; }
+.task-editor-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
+.task-editor-reference { margin-top:12px; color:#475569; }
+.task-editor-reference summary { cursor:pointer; color:#2563eb; }
+.task-editor-reference table { margin-top:8px; }
+.task-editor-reference th, .task-editor-reference td { padding:4px 8px; overflow-wrap:anywhere; }
+@media(max-width:767px) { .task-editor-card { padding:14px; } }
+</style>
+<section class="task-editor">
+<header class="task-editor-heading">
+<h2><?=$hdTxt;?> Task</h2>
+<a class="btn btn-default btn-sm" href="<?=$siteUrl;?>tasks.php">Back to tasks</a>
 </header>
-<div class="panel-body">
-<form id="taskForm" class="form-horizontal form-bordered" method="post" enctype="multipart/form-data">
+<form id="taskForm" class="form-horizontal" method="post" enctype="multipart/form-data">
 <?php if (!empty($_GET['uploadError'])): ?>
 <div class="alert alert-danger"><button type="button" class="close" data-dismiss="alert" aria-hidden="true">x</button><?=htmlspecialchars($_GET['uploadError'])?></div>
 <?php endif; ?>
@@ -1334,8 +1403,10 @@ $scheduleErrors = array(
 echo htmlspecialchars($scheduleErrors[$_GET['scheduleError']] ?? $scheduleErrors['dueDate'], ENT_QUOTES, 'UTF-8');
 ?></div>
 <?php endif; ?>
+<section class="task-editor-card" aria-labelledby="task-details-heading">
+<h3 id="task-details-heading">Task details</h3>
 <div class="form-group">
-<label class="col-md-2 control-label" for="inputDefault">Order *</label>
+<label class="col-md-2 control-label" for="orderID">Order *</label>
 <div class="col-md-9 selectSrch">
 <?php if ($action == "update" && (int)$orderID === 0): ?>
 <input type="hidden" name="orderID" value="0">
@@ -1345,8 +1416,6 @@ echo htmlspecialchars($scheduleErrors[$_GET['scheduleError']] ?? $scheduleErrors
 <option value="">- Select -</option>
 <?php
 $sqlOrdPrd = mysqli_query($conn,"SELECT o.id,p.prodName FROM orders as o,products as p WHERE p.id=o.productID ORDER BY p.prodName ASC");
-$numRowsOrdPrd = mysqli_num_rows($sqlOrdPrd);
-echo "<script>console.log('Number of orders: " . $numRowsOrdPrd . "');</script>";
 while($rowsOP = mysqli_fetch_assoc($sqlOrdPrd)){
 $selected = '';
 if ($rowsOP['id'] == $orderID) {
@@ -1417,7 +1486,7 @@ while($rowsPrty = mysqli_fetch_assoc($sqlPrty)){
 </select>
 </div></div>
 <div class="form-group">
-<label class="col-md-2 control-label" for="inputDefault">Assign To * </label>
+<label class="col-md-2 control-label" for="assignTo">Assign To *</label>
 <div class="col-md-9 selectSrch">
 <select class="selectpicker form-control" data-live-search="true" name="assignTo[]" id="assignTo" title="Select recipients" multiple >
 <?php
@@ -1473,11 +1542,17 @@ if($action == "update" && (int)$orderID === 0){
 </div></div>
 
 
+</section>
+<section class="task-editor-card" aria-labelledby="task-message-heading">
+<h3 id="task-message-heading">Templates and messages</h3>
 <div class="form-group">
-<div class="col-md-6">
-<label class="col-md-4 control-label"  for="inputDefault">Email Template</label>
-<div class="col-md-8"><div class="paddingTxt">
-<select class="selectpicker form-control" data-live-search="true" name="taskMessageID" id="taskMessageID" >
+<label class="col-md-2 control-label" for="subject">Subject</label>
+<div class="col-md-9">
+<input type="text" class="form-control" name="subject" value="<?=htmlspecialchars((string)$subject, ENT_QUOTES, 'UTF-8')?>" id="subject">
+<div class="task-template-row">
+<div class="task-template-picker">
+<label for="taskMessageID">Email Template</label>
+<select class="selectpicker form-control" data-live-search="true" data-width="100%" name="taskMessageID" id="taskMessageID">
 <option value="">- Select -</option>
 <?php
 $sqlMailTmp = mysqli_query($conn,"SELECT id,subject FROM send_templates WHERE isSMS='0' ORDER BY subject ASC");
@@ -1488,12 +1563,9 @@ echo '<option value="'.$rowMT['id'].'" '.((($rowMT['id']==$taskMessageID) || ($r
 </select>
 <label class="checkbox-inline"><input type="checkbox" name="saveEmailTemplate" id="saveEmailTemplate" value="1"> Save to Template <small>(updates the selected email template's subject and message)</small></label>
 </div>
-</div>
-</div>
-<div class="col-md-6">
-<label class="col-md-3 control-label" style="padding:12px 0 0 0;" for="inputDefault">SMS Template</label>
-<div class="col-md-8"><div class="paddingTxt">
-<select class="selectpicker form-control" data-live-search="true" name="taskSMSID" id="taskSMSID" >
+<div class="task-template-picker">
+<label for="taskSMSID">SMS Template</label>
+<select class="selectpicker form-control" data-live-search="true" data-width="100%" name="taskSMSID" id="taskSMSID">
 <option value="">- Select -</option>
 <?php
 $sqlSMSTmp = mysqli_query($conn,"SELECT id,subject FROM send_templates WHERE isSMS='1' ORDER BY subject ASC");
@@ -1504,25 +1576,18 @@ echo '<option value="'.$rowSMSTmp['id'].'" '.((($rowSMSTmp['id']==$taskSMSID) ||
 </select>
 <label class="checkbox-inline"><input type="checkbox" name="saveSMSTemplate" id="saveSMSTemplate" value="1"> Save to Template <small>(updates the selected SMS template's message)</small></label>
 </div>
-</div>
-</div>
-</div>
-<div class="form-group">
-<label class="col-md-2 control-label" for="taskWhatsAppTemplate">WhatsApp Template</label>
-<div class="col-md-9">
-<select class="selectpicker form-control" data-live-search="true" name="taskWhatsAppTemplate" id="taskWhatsAppTemplate">
+<div class="task-template-picker">
+<label for="taskWhatsAppTemplate">WhatsApp Template</label>
+<select class="selectpicker form-control" data-live-search="true" data-width="100%" name="taskWhatsAppTemplate" id="taskWhatsAppTemplate">
 <option value="">- Select -</option>
 <?php foreach ($whatsAppTemplates as $templateLabel=>$templateConfig): ?>
 <option value="<?=htmlspecialchars($templateLabel, ENT_QUOTES, 'UTF-8')?>" <?=((string)$taskWhatsAppTemplate===(string)$templateLabel?'selected':'')?>><?=htmlspecialchars($templateLabel, ENT_QUOTES, 'UTF-8')?> (<?=htmlspecialchars($templateConfig['name'], ENT_QUOTES, 'UTF-8')?><?php $templateMediaType = whatsgTemplateMediaType($templateConfig); echo $templateMediaType === 'document' ? ', document header' : ($templateMediaType === 'image' ? ', image header' : ''); ?>)</option>
 <?php endforeach; ?>
 </select>
 <small class="text-muted">Templates come from approved WhatsApp templates. <a href="<?=$siteUrl;?>whatsapp_templates.php">Manage templates</a>.</small>
-<div id="taskWhatsAppPayloadWarning" class="alert alert-warning" style="display:none;margin-top:10px" role="alert"></div>
 </div>
-<div class="form-group">
-<label class="col-md-2 control-label" for="inputDefault">Subject</label>
-<div class="col-md-9">
-<input type="text" class="form-control" name="subject" value="<?=$subject?>" id="subject" >
+</div>
+<div id="taskWhatsAppPayloadWarning" class="alert alert-warning" style="display:none" role="alert"></div>
 </div>
 </div>
 
@@ -1565,17 +1630,8 @@ $('#taskMessage').code($('#taskMessage').code()+" "+$('#texteditor_selection opt
 <div class="col-md-9 taskMessageInfo">
 
 <textarea class="summernote" id="taskMessage" name="taskMessage" data-plugin-summernote data-plugin-options='{ "height": 200, "codemirror": { "theme": "ambiance" } }'><?php echo htmlspecialchars($taskMessage); ?></textarea>
-<br /><copyright><strong>Merge Fields : </strong>
-<style>
-
-small {
- font-family: Arial;
- font-size: 9px;
-
-}
-
-</style>
-<p>Merge Fields</p>
+<details class="task-editor-reference">
+<summary>Merge field reference</summary>
 <table>
   <tr>
     <th>Unit price <small> (returns integer)</small></th>
@@ -1642,7 +1698,7 @@ small {
     <td>{shipping_info}</td>
   </tr>
 </table>
-</copyright><br />
+</details>
 </div>
 </div>
 <div class="form-group">
@@ -1693,36 +1749,34 @@ $('#sms_selection').change(function(){
 
 
 
+</section>
+<section class="task-editor-card" aria-labelledby="task-delivery-heading">
+<h3 id="task-delivery-heading">Delivery options</h3>
 <div class="form-group">
-<label class="col-md-2 control-label" for="inputDefault">Send By</label>
+<label class="col-md-2 control-label">Send by</label>
 <div class="col-md-9">
 <div class="paddingTxt"><?php $sendByAry = explode(",",$sendBy); ?>
-<input type="checkbox" name="sendBy[]" value="mail" <?=(in_array('mail',$sendByAry)?'checked="checked"':'');?> > Mail &nbsp;
-<input type="checkbox" name="sendBy[]" value="sms" <?=(in_array('sms',$sendByAry)?'checked="checked"':'');?> > SMS &nbsp;
-<input type="checkbox" name="sendBy[]" value="whatsapp" <?=(in_array('whatsapp',$sendByAry)?'checked="checked"':'');?> > WhatsApp &nbsp;
+<label class="checkbox-inline"><input type="checkbox" name="sendBy[]" value="mail" <?=(in_array('mail',$sendByAry)?'checked="checked"':'');?>> Email</label>
+<label class="checkbox-inline"><input type="checkbox" name="sendBy[]" value="sms" <?=(in_array('sms',$sendByAry)?'checked="checked"':'');?>> SMS</label>
+<label class="checkbox-inline"><input type="checkbox" name="sendBy[]" value="whatsapp" <?=(in_array('whatsapp',$sendByAry)?'checked="checked"':'');?>> WhatsApp</label>
 <?php
 if($_GET['action']=="add" || (int)$isDraft === 1){
-echo '<input type="checkbox" name="sendBy[]" value="immediate" '.((in_array('immediate',$sendByAry)?'checked="checked"':'')).' > Immediate';
+echo '<label class="checkbox-inline"><input type="checkbox" name="sendBy[]" value="immediate" '.((in_array('immediate',$sendByAry)?'checked="checked"':'')).'> Immediate</label>';
 }
 ?>
 </div>
 </div>
 </div>
-<div class="form-group">
-<label class="col-md-3 control-label" for="inputDisabled">&nbsp;</label>
-<div class="col-md-6">
+</section>
+<div class="task-editor-card task-editor-actions">
 <input type="hidden" name="action" value="<?=$action;?>" />
 <input type="hidden" name="id" value="<?=$id;?>" />
-<button class="btn btn-primary" name="submit" value="Submit">Submit</button>
-<button type="submit" class="btn btn-default" name="submit" value="Draft" formnovalidate>Draft</button>
 <button type="button" onclick="window.location.href='<?=$siteUrl;?>tasks.php'" class="btn btn-default">Cancel</button>
-</div>
+<button type="submit" class="btn btn-default" name="submit" value="Draft" formnovalidate>Save draft</button>
+<button type="submit" class="btn btn-primary" name="submit" value="Submit">Save task</button>
 </div>
 </form>
-</div>
 </section>
-</div>
-</div>
 </section>
 </div>
 </section>

@@ -420,6 +420,7 @@ include "include/header.php";
                         <form method="post"><input type="hidden" name="action" value="leadAction"><input type="hidden" name="leadAction" value="convert"><input type="hidden" name="orderID" value="<?=$selectedLeadID?>"><input type="hidden" name="csrfToken" value="<?=$escape($csrfToken)?>"><button class="btn btn-success btn-sm" type="submit"><i class="fa fa-shopping-cart"></i> Convert to order</button></form>
                         <form method="post" onsubmit="return confirm('Cancel and archive this lead?');"><input type="hidden" name="action" value="leadAction"><input type="hidden" name="leadAction" value="cancel"><input type="hidden" name="orderID" value="<?=$selectedLeadID?>"><input type="hidden" name="csrfToken" value="<?=$escape($csrfToken)?>"><button class="btn btn-danger btn-sm" type="submit"><i class="fa fa-times"></i> Cancel lead</button></form>
                         <?php endif; ?>
+                        <a class="btn btn-default btn-sm" href="tasks.php?action=add&amp;orderID=<?=$selectedLeadID?>"><i class="fa fa-plus" aria-hidden="true"></i> Add Task</a>
                         <a class="btn btn-default btn-sm" href="orderNotes.php?action=add&amp;oID=<?=$selectedLeadID?>">Detailed note</a>
                     </div>
                     <hr>

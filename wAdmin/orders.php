@@ -404,12 +404,14 @@ bankInfo='" . mysqli_real_escape_string($conn, $_POST['bankInfo']) . "',termCond
                 mysqli_query($conn, "UPDATE orders SET leadStage='Negotiation / Revision',leadArchived='0' WHERE id='" . $existingOrderID . "' AND leadStage IN ('New Inquiry','Sourcing / Supplier Contact','Quote Received & Submitted')");
             } elseif ($submittedStatusID === 3) {
                 mysqli_query($conn, "UPDATE orders SET leadStage='PI Issued / Order Confirmed',leadArchived='0' WHERE id='" . $existingOrderID . "'");
+            } elseif ($newStatusName === 'Dropped') {
+                mysqli_query($conn, "UPDATE orders SET leadStage='Deal Lost / Cancelled',leadArchived=1,leadNextFollowUp=NULL WHERE id=$existingOrderID");
             } elseif ($submittedStatusID === 4) {
                 $pipelineStages = array('Sourcing / Supplier Contact', 'Quote Received & Submitted', 'Negotiation / Revision', 'PI Issued / Order Confirmed');
                 if ((string)$existingAssociations['statusID'] === '1' || in_array((string)$existingAssociations['leadStage'], $pipelineStages, true)) {
                     mysqli_query($conn, "UPDATE orders SET leadStage='Deal Lost / Cancelled',leadArchived='1' WHERE id='" . $existingOrderID . "'");
                 }
-            } elseif ($submittedStatusID === 1 && (string)($existingAssociations['statusID'] ?? '') === '4') {
+            } elseif ($submittedStatusID === 1 && $existingAssociations['leadStage'] === 'Deal Lost / Cancelled') {
                 mysqli_query($conn, "UPDATE orders SET leadStage='New Inquiry',leadArchived='0' WHERE id='" . $existingOrderID . "'");
             }
         }

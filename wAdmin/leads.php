@@ -96,7 +96,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     if ($postAction === 'leadAction' && $orderID > 0) {
         $leadAction = (string)($_POST['leadAction'] ?? '');
         if ($leadAction === 'cancel') {
-            mysqli_query($conn, "UPDATE orders SET leadStage='Deal Lost / Cancelled',leadArchived='1',statusID='4',leadNextFollowUp=NULL WHERE id='" . $orderID . "' AND leadArchived='0' AND leadStage<>'PI Issued / Order Confirmed'");
+            $droppedStatusID = leadDroppedStatusId($conn);
+            mysqli_query($conn, "UPDATE orders SET leadStage='Deal Lost / Cancelled',leadArchived='1',statusID=$droppedStatusID,leadNextFollowUp=NULL WHERE id=$orderID AND leadArchived=0 AND leadStage<>'PI Issued / Order Confirmed' AND (statusID=1 OR leadStage IN ('Sourcing / Supplier Contact','Quote Received & Submitted','Negotiation / Revision'))");
             header('Location: leads.php?view=archive&selected=' . $orderID); exit;
         }
         if ($leadAction === 'requeue') {
@@ -118,7 +119,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $newStage = (string)($_POST['leadStage'] ?? '');
     if ($postAction === 'updateLeadStage' && $orderID > 0 && in_array($newStage, $stages, true)) {
         $safeStage = mysqli_real_escape_string($conn, $newStage);
-        $orderStatus = $newStage === 'Deal Lost / Cancelled' ? 4 : ($newStage === 'PI Issued / Order Confirmed' ? 3 : 1);
+        $orderStatus = $newStage === 'Deal Lost / Cancelled' ? leadDroppedStatusId($conn) : ($newStage === 'PI Issued / Order Confirmed' ? 3 : 1);
         $archivedFlag = $newStage === 'Deal Lost / Cancelled' ? 1 : 0;
         mysqli_query($conn, "UPDATE orders SET leadStage='" . $safeStage . "', leadArchived='" . $archivedFlag . "', statusID='" . $orderStatus . "' WHERE id='" . $orderID . "'");
     }

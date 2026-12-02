@@ -32,6 +32,16 @@ function ensureLeadPipelineSchema($conn)
     }
 }
 
+function leadDroppedStatusId($conn)
+{
+    $result = mysqli_query($conn, "SELECT id FROM status WHERE status='Dropped' ORDER BY id LIMIT 1");
+    $status = mysqli_fetch_assoc($result);
+    if (!$status) {
+        throw new RuntimeException('Apply lead_dropped_status.sql to enable the Dropped lead status.');
+    }
+    return (int)$status['id'];
+}
+
 function leadPipelineStages()
 {
     return array(

@@ -273,7 +273,7 @@ include "include/header.php";
         <?php endif; ?>
         <?php if (isset($_GET['followedUp'])): ?><div class="alert alert-success">Follow-up saved and the next follow-up date was updated.</div><?php endif; ?>
         <?php if (!empty($_GET['quickError'])): ?><div class="alert alert-danger"><?=$escape($_GET['quickError'])?></div><?php endif; ?>
-        <details class="lead-card" <?=isset($_GET['quickError']) ? 'open' : ''?>>
+        <details class="lead-card" id="quick-add-lead" <?=(isset($_GET['quickError']) || ($_GET['add'] ?? '') === '1') ? 'open' : ''?>>
             <summary>Quick add lead</summary>
             <form method="post" class="lead-card-pad">
                 <input type="hidden" name="action" value="quickAddLead">

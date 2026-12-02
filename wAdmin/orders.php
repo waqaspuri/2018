@@ -1799,7 +1799,7 @@ if(isset($_GET['act'])){
 </style>
 <header class="orders-heading">
 <div><h2>Orders</h2><p>Track progress, review details, and manage follow-ups.</p></div>
-<a class="orders-button orders-button-primary" href="<?=$siteUrl;?>orders.php?action=add"><span aria-hidden="true">+</span> Add order</a>
+<a class="orders-button orders-button-primary" href="<?=$siteUrl;?>leads.php?view=active&amp;add=1#quick-add-lead"><span aria-hidden="true">+</span> Add lead</a>
 </header>
 <div class="orders-card">
 <form class="orders-filter-form" method="get">

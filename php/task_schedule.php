@@ -68,6 +68,19 @@ function taskScheduleIsPast($conn, $date, $time = '')
     return $scheduled !== null && $scheduled < $now;
 }
 
+function taskDueScheduleHasPassed($conn, array $task)
+{
+    return (int)$task['isDraft'] !== 1 && $task['dueDate'] > '1970-01-01'
+        && taskScheduleIsPast($conn, $task['dueDate'], $task['dueTime']);
+}
+
+function taskScheduleIsReadOnly($conn, array $task)
+{
+    return taskDueScheduleHasPassed($conn, $task)
+        && ((int)$task['isSecondReminder'] !== 1 || $task['repeatDate'] <= '1970-01-01'
+            || taskScheduleIsPast($conn, $task['repeatDate'], $task['repeatTime']));
+}
+
 function taskScheduleTimeValue($value)
 {
     $value = trim((string)$value);

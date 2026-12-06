@@ -471,6 +471,18 @@ if (!$isDraft) {
 header($isDraft ? 'location: tasks.php?status=draft&act=1' : "location: orders.php?action=view&id=".$_POST['orderID']."&act=1");
 }else if(isset($_POST['action']) && $_POST['action']=="update"){
 
+$editTaskID = (int)($_POST['id'] ?? 0);
+$existingReminderSettings = mysqli_query($conn, "SELECT dueDate,dueTime,repeatDate,repeatTime,isSecondReminder,isDraft FROM tasks WHERE id=" . $editTaskID . " LIMIT 1");
+$existingReminderRow = $existingReminderSettings ? mysqli_fetch_assoc($existingReminderSettings) : null;
+if (!$existingReminderRow) {
+    header('location: tasks.php');
+    exit;
+}
+if (taskScheduleIsReadOnly($conn, $existingReminderRow)) {
+    header('location: tasks.php?action=view&id=' . $editTaskID);
+    exit;
+}
+$dueScheduleLocked = taskDueScheduleHasPassed($conn, $existingReminderRow);
 $repeatDate = isset($_POST['repeatDate']) ? $_POST['repeatDate'] : '';
 $repeatDateForSql = !empty($repeatDate) ? sqlDtFormat($repeatDate) : '1970-01-01';
 $repeatTimeSql = taskScheduleTimeSql($conn, isset($_POST['repeatTime']) ? $_POST['repeatTime'] : '');
@@ -478,7 +490,13 @@ $repeatTimeSql = taskScheduleTimeSql($conn, isset($_POST['repeatTime']) ? $_POST
 $dueDate = isset($_POST['dueDate']) ? $_POST['dueDate'] : '';
 $dueDateForSql = !empty($dueDate) ? sqlDtFormat($dueDate) : '1970-01-01';
 $dueTimeSql = taskScheduleTimeSql($conn, isset($_POST['dueTime']) ? $_POST['dueTime'] : '');
-if (!$isDraft && taskScheduleTimeValue($_POST['dueTime'] ?? '') !== null && trim($dueDate) === '') {
+if ($dueScheduleLocked) {
+    $dueDate = '';
+    $_POST['dueTime'] = $existingReminderRow['dueTime'];
+    $dueDateForSql = $existingReminderRow['dueDate'];
+    $dueTimeSql = taskScheduleTimeSql($conn, $existingReminderRow['dueTime']);
+}
+if (!$dueScheduleLocked && !$isDraft && taskScheduleTimeValue($_POST['dueTime'] ?? '') !== null && trim($dueDate) === '') {
     header('location: tasks.php?action=edit&id=' . (int)($_POST['id'] ?? 0) . '&scheduleError=dueDate');
     exit;
 }
@@ -526,8 +544,6 @@ if (!empty($attachments[0][0])) {
 }
 
 $reminderTrackingResetSql = '';
-$existingReminderSettings = mysqli_query($conn, "SELECT dueDate,dueTime,repeatDate,repeatTime,isSecondReminder,isDraft FROM tasks WHERE id=" . (int)$_POST['id'] . " LIMIT 1");
-$existingReminderRow = $existingReminderSettings ? mysqli_fetch_assoc($existingReminderSettings) : null;
 $publishingDraft = !$isDraft && $existingReminderRow && (int)$existingReminderRow['isDraft'] === 1;
 if ($existingReminderRow && (
     $existingReminderRow['dueDate'] !== $dueDateForSql ||
@@ -536,7 +552,9 @@ if ($existingReminderRow && (
     taskScheduleTimeValue($existingReminderRow['repeatTime']) !== taskScheduleTimeValue($_POST['repeatTime'] ?? '') ||
     (int)$existingReminderRow['isSecondReminder'] !== $isSecondReminder
 )) {
-    $reminderTrackingResetSql = "firstReminderSentAt=NULL, secondReminderSentAt=NULL, isExpired='0', ";
+    $reminderTrackingResetSql = $dueScheduleLocked
+        ? "secondReminderSentAt=NULL, isExpired='0', "
+        : "firstReminderSentAt=NULL, secondReminderSentAt=NULL, isExpired='0', ";
 }
 
 mysqli_query($conn, "UPDATE tasks SET 
@@ -847,9 +865,16 @@ header("location: tasks.php?act=3");
 }
 $action = "add";
 $hdTxt="Add New";
+$dueScheduleLocked = false;
 if(isset($_GET['action']) && $_GET['action']=="edit"){
-    $sqlEdit = mysqli_query($conn,"SELECT * FROM tasks WHERE id='".$_GET['id']."'");
-    $rowsEdit = mysqli_fetch_assoc($sqlEdit);
+    $editTaskID = (int)($_GET['id'] ?? 0);
+    $sqlEdit = mysqli_query($conn, "SELECT * FROM tasks WHERE id=" . $editTaskID);
+    $rowsEdit = $sqlEdit ? mysqli_fetch_assoc($sqlEdit) : null;
+    if (!$rowsEdit || taskScheduleIsReadOnly($conn, $rowsEdit)) {
+        header('location: ' . ($rowsEdit ? 'tasks.php?action=view&id=' . $editTaskID : 'tasks.php'));
+        exit;
+    }
+    $dueScheduleLocked = taskDueScheduleHasPassed($conn, $rowsEdit);
     extract($rowsEdit);
     $action = "update";
     $hdTxt="Update";
@@ -974,7 +999,11 @@ echo '<div class="alert alert-warning"><button type="button" class="close" data-
 <?php if ($viewWhatsAppWarning): ?><span class="label label-warning" title="<?=agentEscape($viewWhatsAppWarningText)?>">WhatsApp payload <?=$viewWhatsAppPayloadCount?>/<?=$viewWhatsAppVariableCount?></span><?php endif; ?>
 <a class="btn btn-default btn-sm" href="<?=$siteUrl?>tasks.php">Back to tasks</a>
 <a class="btn btn-default btn-sm" href="<?=$siteUrl?>tasks.php?action=requeue&amp;id=<?=(int)$id?>" onclick="return confirm('Create a new draft copy of this task with empty dates?');">Requeue</a>
+<?php if (taskScheduleIsReadOnly($conn, $rowsEdit)): ?>
+<span class="text-muted">Read-only. The task schedule has passed.</span>
+<?php else: ?>
 <a class="btn btn-primary btn-sm" href="<?=$siteUrl?>tasks.php?action=edit&amp;id=<?=(int)$id?>">Edit task</a>
+<?php endif; ?>
 </div>
 </header>
 <section class="task-view-card form-horizontal">
@@ -1215,9 +1244,9 @@ $('#taskForm').on('submit', function(event){
     var submitter = event.originalEvent && event.originalEvent.submitter;
     if ((submitter && submitter.value === 'Draft') || $('#deliveryStatus').val() === 'draft') return;
 
-    var dueDate = $.trim($(this).find('[name="dueDate"]').val() || '');
+    var dueDate = $.trim($(this).find('[name="dueDate"]:enabled').val() || '');
     var repeatDate = $.trim($(this).find('[name="repeatDate"]').val() || '');
-    var dueTime = $.trim($(this).find('[name="dueTime"]').val() || '');
+    var dueTime = $.trim($(this).find('[name="dueTime"]:enabled').val() || '');
     var repeatTime = $.trim($(this).find('[name="repeatTime"]').val() || '');
     var dueDateField = $(this).find('[name="dueDate"]')[0];
     var repeatDateField = $(this).find('[name="repeatDate"]')[0];
@@ -1453,8 +1482,8 @@ echo '<option value="'.$rowsOP['id'].'" '.$selected.' >'.$rowsOP['prodName'].' (
 <div class="col-md-6">
 <label class="col-md-4 control-label" for="inputDefault">Due Date</label>
 <div class="col-md-6">
-<input type="text" class="form-control dueDate" readonly="readonly" data-date-format="dd-mm-yyyy" name="dueDate" value="<?=($dueDate!="" && $dueDate!="0000-00-00" && $dueDate!="1970-01-01")?viewDateFormat($dueDate):''?>" id="inputDefault" >
-<input type="time" class="form-control" name="dueTime" value="<?=htmlspecialchars(!empty($dueTime) ? substr($dueTime, 0, 5) : '', ENT_QUOTES, 'UTF-8')?>" aria-label="Due time" style="margin-top:8px">
+<input type="text" class="form-control dueDate" readonly="readonly" data-date-format="dd-mm-yyyy" name="dueDate" value="<?=($dueDate!="" && $dueDate!="0000-00-00" && $dueDate!="1970-01-01")?viewDateFormat($dueDate):''?>" id="inputDefault" <?=$dueScheduleLocked ? 'disabled' : ''?>>
+<input type="time" class="form-control" name="dueTime" value="<?=htmlspecialchars(!empty($dueTime) ? substr($dueTime, 0, 5) : '', ENT_QUOTES, 'UTF-8')?>" aria-label="Due time" style="margin-top:8px" <?=$dueScheduleLocked ? 'disabled' : ''?>>
 </div>
 </div>
 <div class="col-md-6">

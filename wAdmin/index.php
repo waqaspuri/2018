@@ -14,6 +14,20 @@ $trackNoteColumn = mysqli_query($conn, "SHOW COLUMNS FROM order_notes LIKE 'trac
 if ($trackNoteColumn && mysqli_num_rows($trackNoteColumn) === 0) {
     mysqli_query($conn, "ALTER TABLE order_notes ADD COLUMN trackNote TINYINT(1) NOT NULL DEFAULT 0 AFTER orderNote");
 }
+if (empty($_SESSION['dashboard_note_csrf'])) {
+    $_SESSION['dashboard_note_csrf'] = bin2hex(random_bytes(32));
+}
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['dashboardAction'] ?? '') === 'resolveNote') {
+    $submittedToken = (string)($_POST['dashboard_note_csrf'] ?? '');
+    if (hash_equals((string)$_SESSION['dashboard_note_csrf'], $submittedToken)) {
+        $resolvedNoteID = (int)($_POST['noteID'] ?? 0);
+        if ($resolvedNoteID > 0) {
+            mysqli_query($conn, "UPDATE order_notes SET trackNote='0' WHERE id='" . $resolvedNoteID . "' AND trackNote='1'");
+        }
+    }
+    header("Location: index.php");
+    exit;
+}
 if(isset($_GET['toDo']) && $_GET['toDo']=="mark"){
 mysqli_query($conn,"UPDATE to_do SET isDone='1' WHERE id='".$_GET['id']."'");
 header("location: index.php");
@@ -66,7 +80,8 @@ if ($trackedNotesResult && mysqli_num_rows($trackedNotesResult) > 0) {
         if ($trackedNoteText !== '') echo '<div class="dashboard-order-parties"><span>'.orderNoteDisplayText(stringTxtLimit($trackedNoteText, 180), $trackedNoteRow['id']).'</span></div>';
         $trackedNoteActivity = !empty($trackedNoteRow['modifiedDate']) ? $trackedNoteRow['modifiedDate'] : $trackedNoteRow['createdDate'];
         echo '<div class="dashboard-order-date">Updated '.htmlspecialchars((string)viewDtTm($trackedNoteActivity),ENT_QUOTES,'UTF-8').'</div></div>';
-        echo '<a class="dashboard-order-button dashboard-order-view" href="'.$trackedOrderUrl.'">View order <span aria-hidden="true">→</span></a></li>';
+        echo '<div class="dashboard-note-actions"><a class="dashboard-order-button" href="'.$trackedOrderUrl.'">View order <span aria-hidden="true">→</span></a>';
+        echo '<form method="post"><input type="hidden" name="dashboardAction" value="resolveNote"><input type="hidden" name="noteID" value="'.(int)$trackedNoteRow['id'].'"><input type="hidden" name="dashboard_note_csrf" value="'.htmlspecialchars((string)$_SESSION['dashboard_note_csrf'],ENT_QUOTES,'UTF-8').'"><button type="submit" class="dashboard-order-button dashboard-note-resolve">Mark Resolved</button></form></div></li>';
     }
 } else {
     echo '<li class="dashboard-order-item"><div class="dashboard-order-info"><span class="text-muted">No notes are marked for tracking.</span></div></li>';
@@ -100,6 +115,11 @@ if ($trackedNotesResult && mysqli_num_rows($trackedNotesResult) > 0) {
 .dashboard-orders-panel a:hover{text-decoration:underline}
 .dashboard-orders-panel .dashboard-order-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:5px 10px;min-height:32px;border:1px solid #dce3ec;border-radius:7px;background:#fff;color:#334155;font-size:12px;font-weight:600;line-height:1.4;white-space:nowrap;text-decoration:none}
 .dashboard-orders-panel .dashboard-order-button:hover{background:#eff6ff;border-color:#b9cff5;color:#1d4ed8}
+.dashboard-note-actions{display:flex;align-items:center;gap:6px;flex-shrink:0;margin-left:auto}
+.dashboard-note-actions form{margin:0}
+.dashboard-note-actions button{font-family:inherit;cursor:pointer}
+.dashboard-orders-panel .dashboard-note-resolve{border-color:#bbf7d0;color:#166534}
+.dashboard-orders-panel .dashboard-note-resolve:hover{border-color:#86efac;background:#f0fdf4;color:#15803d}
 .dashboard-order-list{list-style:none;margin:0;padding:0}
 .dashboard-order-status > .panel-body{padding:0;border-radius:0 0 12px 12px}
 .dashboard-order-status .table-responsive{overflow:visible;margin:0}
@@ -125,7 +145,7 @@ if ($trackedNotesResult && mysqli_num_rows($trackedNotesResult) > 0) {
 .dashboard-order-view{flex-shrink:0;margin-left:auto}
 @media(min-width:1200px){.dashboard-order-status{flex:0 0 calc(50% - 7px)}}
 @media(min-width:1700px){.dashboard-order-status{flex-basis:calc(33.333333% - 10px)}}
-@media(max-width:480px){.dashboard-orders-heading{align-items:flex-start;flex-direction:column}.dashboard-order-item{padding:9px 10px}.dashboard-order-status > summary{padding:12px 10px}}
+@media(max-width:480px){.dashboard-orders-heading{align-items:flex-start;flex-direction:column}.dashboard-order-item{align-items:flex-start;flex-direction:column;padding:9px 10px}.dashboard-note-actions{margin-left:0}.dashboard-order-status > summary{padding:12px 10px}}
 </style>
 <div class="dashboard-status-grid">
 <?php

@@ -42,6 +42,15 @@ function leadDroppedStatusId($conn)
     return (int)$status['id'];
 }
 
+function leadHasNotes($conn, $orderID)
+{
+    $orderID = (int)$orderID;
+    if ($orderID <= 0) return false;
+
+    $result = mysqli_query($conn, "SELECT 1 FROM order_notes WHERE orderID='" . $orderID . "' LIMIT 1");
+    return $result && mysqli_num_rows($result) > 0;
+}
+
 function leadPipelineStages()
 {
     return array(

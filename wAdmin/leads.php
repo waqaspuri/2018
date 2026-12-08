@@ -96,9 +96,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     if ($postAction === 'leadAction' && $orderID > 0) {
         $leadAction = (string)($_POST['leadAction'] ?? '');
         if ($leadAction === 'cancel') {
+            if (!leadHasNotes($conn, $orderID)) {
+                header('Location: leads.php?view=active&selected=' . $orderID . '&leadError=' . rawurlencode('Add at least one note before cancelling this lead.'));
+                exit;
+            }
             $droppedStatusID = leadDroppedStatusId($conn);
             mysqli_query($conn, "UPDATE orders SET leadStage='Deal Lost / Cancelled',leadArchived='1',statusID=$droppedStatusID,leadNextFollowUp=NULL WHERE id=$orderID AND leadArchived=0 AND leadStage<>'PI Issued / Order Confirmed' AND (statusID=1 OR leadStage IN ('Sourcing / Supplier Contact','Quote Received & Submitted','Negotiation / Revision'))");
-            header('Location: leads.php?view=archive&selected=' . $orderID); exit;
+            header('Location: leads.php?view=active&cancelled=1'); exit;
         }
         if ($leadAction === 'requeue') {
             mysqli_query($conn, "UPDATE orders SET leadStage='New Inquiry',leadArchived='0',statusID='1',leadNextFollowUp=CURDATE() WHERE id='" . $orderID . "' AND leadArchived='1' AND leadStage='Deal Lost / Cancelled'");
@@ -118,15 +122,20 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
     $newStage = (string)($_POST['leadStage'] ?? '');
     if ($postAction === 'updateLeadStage' && $orderID > 0 && in_array($newStage, $stages, true)) {
+        if ($newStage === 'Deal Lost / Cancelled' && !leadHasNotes($conn, $orderID)) {
+            header('Location: leads.php?view=active&selected=' . $orderID . '&leadError=' . rawurlencode('Add at least one note before cancelling this lead.'));
+            exit;
+        }
         $safeStage = mysqli_real_escape_string($conn, $newStage);
         $orderStatus = $newStage === 'Deal Lost / Cancelled' ? leadDroppedStatusId($conn) : ($newStage === 'PI Issued / Order Confirmed' ? 3 : 1);
         $archivedFlag = $newStage === 'Deal Lost / Cancelled' ? 1 : 0;
         mysqli_query($conn, "UPDATE orders SET leadStage='" . $safeStage . "', leadArchived='" . $archivedFlag . "', statusID='" . $orderStatus . "' WHERE id='" . $orderID . "'");
     }
-    $redirectView = $newStage === 'Deal Lost / Cancelled' ? 'archive' : 'active';
+    $redirectView = 'active';
     $redirect = 'leads.php?view=' . rawurlencode($redirectView);
+    if ($newStage === 'Deal Lost / Cancelled') $redirect .= '&cancelled=1';
     if (!empty($_GET['q'])) $redirect .= '&q=' . rawurlencode((string)$_GET['q']);
-    $redirect .= '&selected=' . $orderID;
+    if ($newStage !== 'Deal Lost / Cancelled') $redirect .= '&selected=' . $orderID;
     header('Location: ' . $redirect);
     exit;
 }
@@ -273,6 +282,8 @@ include "include/header.php";
             <div class="alert alert-success"><?=$createdCount === 1 ? 'Lead added.' : $createdCount . ' individual leads added.'?></div>
         <?php endif; ?>
         <?php if (isset($_GET['followedUp'])): ?><div class="alert alert-success">Follow-up saved and the next follow-up date was updated.</div><?php endif; ?>
+        <?php if (isset($_GET['cancelled'])): ?><div class="alert alert-success">Lead cancelled and archived.</div><?php endif; ?>
+        <?php if (!empty($_GET['leadError'])): ?><div class="alert alert-danger"><?=$escape($_GET['leadError'])?></div><?php endif; ?>
         <?php if (!empty($_GET['quickError'])): ?><div class="alert alert-danger"><?=$escape($_GET['quickError'])?></div><?php endif; ?>
         <details class="lead-card" id="quick-add-lead" <?=(isset($_GET['quickError']) || ($_GET['add'] ?? '') === '1') ? 'open' : ''?>>
             <summary>Quick add lead</summary>
@@ -418,7 +429,7 @@ include "include/header.php";
                         <form method="post"><input type="hidden" name="action" value="leadAction"><input type="hidden" name="leadAction" value="requeue"><input type="hidden" name="orderID" value="<?=$selectedLeadID?>"><input type="hidden" name="csrfToken" value="<?=$escape($csrfToken)?>"><button class="btn btn-warning btn-sm" type="submit"><i class="fa fa-refresh"></i> Requeue lead</button></form>
                         <?php else: ?>
                         <form method="post"><input type="hidden" name="action" value="leadAction"><input type="hidden" name="leadAction" value="convert"><input type="hidden" name="orderID" value="<?=$selectedLeadID?>"><input type="hidden" name="csrfToken" value="<?=$escape($csrfToken)?>"><button class="btn btn-success btn-sm" type="submit"><i class="fa fa-shopping-cart"></i> Convert to order</button></form>
-                        <form method="post" onsubmit="return confirm('Cancel and archive this lead?');"><input type="hidden" name="action" value="leadAction"><input type="hidden" name="leadAction" value="cancel"><input type="hidden" name="orderID" value="<?=$selectedLeadID?>"><input type="hidden" name="csrfToken" value="<?=$escape($csrfToken)?>"><button class="btn btn-danger btn-sm" type="submit"><i class="fa fa-times"></i> Cancel lead</button></form>
+                        <form method="post" onsubmit="<?php if (!$selectedNotes): ?>alert('Add at least one note before cancelling this lead.'); return false;<?php else: ?>return confirm('Cancel and archive this lead?');<?php endif; ?>"><input type="hidden" name="action" value="leadAction"><input type="hidden" name="leadAction" value="cancel"><input type="hidden" name="orderID" value="<?=$selectedLeadID?>"><input type="hidden" name="csrfToken" value="<?=$escape($csrfToken)?>"><button class="btn btn-danger btn-sm" type="submit"><i class="fa fa-times"></i> Cancel lead</button></form>
                         <?php endif; ?>
                         <a class="btn btn-default btn-sm" href="tasks.php?action=add&amp;orderID=<?=$selectedLeadID?>"><i class="fa fa-plus" aria-hidden="true"></i> Add Task</a>
                         <a class="btn btn-default btn-sm" href="orderNotes.php?action=add&amp;oID=<?=$selectedLeadID?>">Detailed note</a>

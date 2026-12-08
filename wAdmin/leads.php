@@ -166,16 +166,14 @@ if ($showPiIssued) $activeStages .= ",'PI Issued / Order Confirmed'";
 $activeCondition = "(o.statusID='1' OR o.leadStage IN (" . $activeStages . ")) AND o.leadArchived='0' AND o.leadStage<>'Deal Lost / Cancelled'";
 $listCondition = $view === 'archive' ? $archiveCondition : $activeCondition;
 if ($stageFilter !== '') $listCondition .= " AND o.leadStage='" . mysqli_real_escape_string($conn, $stageFilter) . "'";
-$summaryResult = mysqli_query($conn, "SELECT COUNT(*) AS total,
-    COALESCE(SUM(CASE WHEN statusID='1' AND leadNextFollowUp IS NOT NULL AND leadNextFollowUp <= CURDATE() THEN 1 ELSE 0 END), 0) AS follow_up_due
-    FROM orders WHERE " . ($view === 'archive' ? "leadArchived='1' AND leadStage='Deal Lost / Cancelled'" : "(statusID='1' OR leadStage IN (" . $activeStages . ")) AND leadArchived='0' AND leadStage<>'Deal Lost / Cancelled'") . ($stageFilter !== '' ? " AND leadStage='" . mysqli_real_escape_string($conn, $stageFilter) . "'" : ''));
-$summary = $summaryResult ? mysqli_fetch_assoc($summaryResult) : array('total' => 0, 'follow_up_due' => 0);
-$totalLeads = (int)$summary['total'];
-$followUpDue = (int)$summary['follow_up_due'];
+$dueCondition = "leadStage<>'PI Issued / Order Confirmed' AND leadNextFollowUp IS NOT NULL AND leadNextFollowUp <= CURDATE()";
 
 $start = max(0, (int)($_GET['start'] ?? 0));
 $limit = 20;
-$totalResult = mysqli_query($conn, "SELECT COUNT(*) AS total FROM orders AS o
+$totalResult = mysqli_query($conn, "SELECT COUNT(*) AS total,
+    COUNT(CASE WHEN " . $dueCondition . " THEN 1 END) AS due_total,
+    COUNT(CASE WHEN o.leadStage <> 'PI Issued / Order Confirmed' THEN 1 END) AS active_total
+    FROM orders AS o
     INNER JOIN products AS p ON p.id=o.productID
     LEFT JOIN customers AS v ON v.id=o.vendorID
     LEFT JOIN customers AS c ON c.id=o.customerID
@@ -183,6 +181,7 @@ $totalResult = mysqli_query($conn, "SELECT COUNT(*) AS total FROM orders AS o
 $totalRow = $totalResult ? mysqli_fetch_assoc($totalResult) : array('total' => 0);
 $matchingLeads = (int)$totalRow['total'];
 $leadsResult = mysqli_query($conn, "SELECT o.id,o.invoiceNo,o.documentOrderNo,o.createdDate,o.leadStage,o.leadNextFollowUp,o.leadLastFollowUp,
+    CASE WHEN " . $dueCondition . " THEN 1 ELSE 0 END AS followUpDue,
     v.companyName AS vendorCompany,v.applicantName AS vendorContact,
     c.companyName AS customerCompany,c.applicantName AS customerContact,
     p.prodName
@@ -191,7 +190,7 @@ $leadsResult = mysqli_query($conn, "SELECT o.id,o.invoiceNo,o.documentOrderNo,o.
     LEFT JOIN customers AS v ON v.id=o.vendorID
     LEFT JOIN customers AS c ON c.id=o.customerID
     WHERE " . $listCondition . $searchSql . "
-    ORDER BY o.id DESC LIMIT " . $start . "," . $limit);
+    ORDER BY " . ($view === 'active' ? "followUpDue DESC, (o.leadStage = 'PI Issued / Order Confirmed') ASC, CASE WHEN " . $dueCondition . " THEN o.leadNextFollowUp END ASC, " : "") . "o.id DESC LIMIT " . $start . "," . $limit);
 $leadRows = array();
 while ($leadsResult && ($leadRow = mysqli_fetch_assoc($leadsResult))) {
     $leadRows[] = $leadRow;
@@ -326,18 +325,18 @@ include "include/header.php";
         <div class="row">
             <div class="col-sm-6 col-md-3">
                 <div class="lead-card lead-card-pad">
-                    <div class="text-muted"><?=$view === 'archive' ? 'Archived leads' : 'Open leads'?></div>
-                    <div style="font-size:26px;font-weight:bold;"><?=$totalLeads?></div>
-                    <small><?=$view === 'archive' ? 'Lost or cancelled deals' : 'In progress or PI issued'?></small>
+                    <div class="text-muted"><?=$view === 'archive' ? 'Archived leads' : 'Active leads'?></div>
+                    <div style="font-size:26px;font-weight:bold;"><?=$view === 'archive' ? $matchingLeads : (int)($totalRow['active_total'] ?? 0)?></div>
                 </div>
             </div>
-            <div class="col-sm-6 col-md-3">
-                <div class="lead-card lead-card-pad">
-                    <div class="text-muted">Follow-up due</div>
-                    <div style="font-size:26px;font-weight:bold;color:#b57900;"><?=$followUpDue?></div>
-                    <small>Next follow-up is today or overdue</small>
+            <?php if ($view === 'active'): ?>
+                <div class="col-sm-6 col-md-3">
+                    <div class="lead-card lead-card-pad">
+                        <div class="text-muted">Follow-up due</div>
+                        <div style="font-size:26px;font-weight:bold;color:#b57900;"><?=(int)($totalRow['due_total'] ?? 0)?></div>
+                    </div>
                 </div>
-            </div>
+            <?php endif; ?>
         </div>
 
         <form class="form-inline lead-filters lead-card lead-card-pad" method="get">
@@ -369,12 +368,19 @@ include "include/header.php";
         <div class="row">
         <div class="col-lg-8">
         <div aria-label="Lead queue">
+                <?php $previousGroup = null; ?>
                 <?php foreach ($leadRows as $lead):
+                    $isDue = (int)$lead['followUpDue'] === 1;
+                    $group = $isDue ? 'Follow-up due' : ($lead['leadStage'] === 'PI Issued / Order Confirmed' ? 'PI Issued / Order Confirmed' : 'Open leads');
                     $createdTimestamp = strtotime((string)$lead['createdDate']);
                     $customerLabel = trim((string)$lead['customerCompany']) !== '' ? $lead['customerCompany'] : $lead['customerContact'];
                     $reference = trim((string)$lead['documentOrderNo']) !== '' ? $lead['documentOrderNo'] : $lead['invoiceNo'];
                     $leadLink = 'leads.php?view=' . rawurlencode($view) . ($showPiIssued ? '&show_pi=1' : '') . ($stageFilter !== '' ? '&stage=' . rawurlencode($stageFilter) : '') . '&q=' . rawurlencode($search) . '&start=' . $start . '&selected=' . (int)$lead['id'];
                 ?>
+                    <?php if ($view === 'active' && $group !== $previousGroup): ?>
+                        <h3 class="h4"><?=$escape($group)?></h3>
+                    <?php endif; ?>
+                    <?php $previousGroup = $group; ?>
                     <a class="lead-card lead-record" href="<?=$escape($leadLink)?>#lead-details" <?=((int)$lead['id'] === $selectedLeadID) ? 'aria-current="true"' : ''?>>
                         <small class="text-muted">Lead #<?=$escape($lead['id'])?><?php if (trim((string)$reference) !== ''): ?> · <?=$escape($reference)?><?php endif; ?></small>
                         <span class="lead-record-title"><?=$escape($lead['prodName'])?></span>
@@ -383,7 +389,7 @@ include "include/header.php";
                             <span class="label <?=($lead['leadStage'] === 'Deal Lost / Cancelled' ? 'label-danger' : ($lead['leadStage'] === 'PI Issued / Order Confirmed' ? 'label-success' : 'label-info'))?>"><?=$escape($lead['leadStage'])?></span>
                             <small class="text-muted"><?=($createdTimestamp ? 'Added ' . $escape(viewDtTm($lead['createdDate'])) : 'Date unavailable')?></small>
                             <?php if (!empty($lead['leadNextFollowUp'])): ?><small>Next: <?=$escape(date('d M Y', strtotime($lead['leadNextFollowUp'])))?></small><?php endif; ?>
-                            <?php if (!empty($lead['leadNextFollowUp']) && $lead['leadNextFollowUp'] <= date('Y-m-d')): ?><span class="label label-warning">Follow-up due</span><?php endif; ?>
+                            <?php if ($view === 'active' && $isDue): ?><span class="label label-warning">Follow-up due</span><?php endif; ?>
                         </span>
                     </a>
                 <?php endforeach; ?>
